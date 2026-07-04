@@ -57,7 +57,7 @@ export default function StudentCoursesPage() {
                 </div>
                 <div className="flex items-center gap-4 mt-4 pt-4 border-t border-slate-100 dark:border-slate-800/50 text-sm text-slate-500">
                   <div className="flex items-center gap-1.5">
-                    <UserCircle size={16} /> <span>{course.lecturer_name || "Unknown Lecturer"}</span>
+                    <UserCircle size={16} /> <span>{course.lecturer ? `${course.lecturer.first_name} ${course.lecturer.last_name}` : "Unknown Lecturer"}</span>
                   </div>
                 </div>
               </SpatialCard>

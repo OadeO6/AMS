@@ -14,7 +14,7 @@ export default function CourseGradesPage({ params }: { params: Promise<{ courseI
     const fetchGrades = async () => {
       try {
         const { data } = await api.get(`/student/courses/${courseId}/grades`);
-        setGrades(data.grades || data || null);
+        setGrades(data || null);
       } catch (e) {
         console.error(e);
       } finally {
@@ -23,6 +23,8 @@ export default function CourseGradesPage({ params }: { params: Promise<{ courseI
     };
     fetchGrades();
   }, [courseId]);
+
+  const calculatedMaxScore = grades?.grades?.reduce((acc: number, curr: any) => acc + (curr.max_score || 0), 0) || 100;
 
   return (
     <div className="flex flex-col gap-6 mt-4">
@@ -43,18 +45,21 @@ export default function CourseGradesPage({ params }: { params: Promise<{ courseI
         </SpatialCard>
       ) : (
         <div className="flex flex-col gap-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <SpatialCard className="p-6">
-              <p className="text-sm font-medium text-slate-500">Assignments (40%)</p>
-              <h3 className="text-3xl font-bold text-lasu-navy dark:text-white mt-2">{grades.assignments_score || 0}<span className="text-lg text-slate-400">/40</span></h3>
-            </SpatialCard>
-            <SpatialCard className="p-6">
-              <p className="text-sm font-medium text-slate-500">Exam (60%)</p>
-              <h3 className="text-3xl font-bold text-lasu-navy dark:text-white mt-2">{grades.exam_score || 0}<span className="text-lg text-slate-400">/60</span></h3>
+              <p className="text-sm font-medium text-slate-500">Cumulative Score</p>
+              <h3 className="text-3xl font-bold text-lasu-navy dark:text-white mt-2">
+                {grades.summary?.total_score || 0}
+                <span className="text-lg text-slate-400">/{calculatedMaxScore}</span>
+              </h3>
             </SpatialCard>
             <SpatialCard className="p-6 bg-lasu-gradient text-white">
-              <p className="text-sm font-medium opacity-80">Total Score</p>
-              <h3 className="text-3xl font-bold mt-2">{grades.total_score || 0}%</h3>
+              <p className="text-sm font-medium opacity-80">Percentage</p>
+              <h3 className="text-3xl font-bold mt-2">
+                {calculatedMaxScore > 0 
+                  ? Math.round(((grades.summary?.total_score || 0) / calculatedMaxScore) * 100) 
+                  : 0}%
+              </h3>
             </SpatialCard>
           </div>
 
@@ -69,11 +74,11 @@ export default function CourseGradesPage({ params }: { params: Promise<{ courseI
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(grades.breakdown || []).length > 0 ? (
-                  grades.breakdown.map((b: any, i: number) => (
+                {(grades.grades || []).length > 0 ? (
+                  grades.grades.map((b: any, i: number) => (
                     <TableRow key={i}>
-                      <TableCell className="font-medium text-lasu-navy dark:text-white">{b.title}</TableCell>
-                      <TableCell className="text-slate-500 text-sm capitalize">{b.type}</TableCell>
+                      <TableCell className="font-medium text-lasu-navy dark:text-white">{b.task_title}</TableCell>
+                      <TableCell className="text-slate-500 text-sm capitalize">Task</TableCell>
                       <TableCell className="text-right font-bold text-lasu-blue">{b.score} / {b.max_score}</TableCell>
                     </TableRow>
                   ))

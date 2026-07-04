@@ -8,6 +8,7 @@ import {
   ShieldCheck, 
   ArrowRight 
 } from "@phosphor-icons/react/dist/ssr";
+import Link from "next/link";
 
 export default function Home() {
   return (
@@ -48,52 +49,60 @@ export default function Home() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 w-full max-w-6xl">
             
             {/* Student Card */}
-            <SpatialCard className="flex flex-col items-start p-8 group cursor-pointer hover:bg-white/60 transition-colors">
-              <div className="w-12 h-12 rounded-2xl bg-blue-100 text-lasu-blue flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
-                <Books weight="duotone" size={28} />
-              </div>
-              <h3 className="font-display font-bold text-xl text-lasu-navy mb-2">Student</h3>
-              <p className="text-sm text-slate-500 mb-8 text-left">Access your courses, results, and fees.</p>
-              <div className="mt-auto flex items-center gap-2 text-lasu-blue font-semibold text-sm group-hover:gap-3 transition-all">
-                Login <ArrowRight weight="bold" />
-              </div>
-            </SpatialCard>
+            <Link href="/auth/login" className="block w-full">
+              <SpatialCard className="flex flex-col items-start p-8 group cursor-pointer hover:bg-white/60 transition-colors h-full">
+                <div className="w-12 h-12 rounded-2xl bg-blue-100 text-lasu-blue flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
+                  <Books weight="duotone" size={28} />
+                </div>
+                <h3 className="font-display font-bold text-xl text-lasu-navy mb-2">Student</h3>
+                <p className="text-sm text-slate-500 mb-8 text-left">Access your courses, results, and fees.</p>
+                <div className="mt-auto flex items-center gap-2 text-lasu-blue font-semibold text-sm group-hover:gap-3 transition-all">
+                  Login <ArrowRight weight="bold" />
+                </div>
+              </SpatialCard>
+            </Link>
 
             {/* Lecturer Card */}
-            <SpatialCard className="flex flex-col items-start p-8 group cursor-pointer hover:bg-white/60 transition-colors">
-              <div className="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
-                <ChalkboardTeacher weight="duotone" size={28} />
-              </div>
-              <h3 className="font-display font-bold text-xl text-lasu-navy mb-2">Lecturer</h3>
-              <p className="text-sm text-slate-500 mb-8 text-left">Manage grades, attendance, and curriculum.</p>
-              <div className="mt-auto flex items-center gap-2 text-indigo-600 font-semibold text-sm group-hover:gap-3 transition-all">
-                Login <ArrowRight weight="bold" />
-              </div>
-            </SpatialCard>
+            <Link href="/auth/login" className="block w-full">
+              <SpatialCard className="flex flex-col items-start p-8 group cursor-pointer hover:bg-white/60 transition-colors h-full">
+                <div className="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
+                  <ChalkboardTeacher weight="duotone" size={28} />
+                </div>
+                <h3 className="font-display font-bold text-xl text-lasu-navy mb-2">Lecturer</h3>
+                <p className="text-sm text-slate-500 mb-8 text-left">Manage grades, attendance, and curriculum.</p>
+                <div className="mt-auto flex items-center gap-2 text-indigo-600 font-semibold text-sm group-hover:gap-3 transition-all">
+                  Login <ArrowRight weight="bold" />
+                </div>
+              </SpatialCard>
+            </Link>
 
             {/* HOD Card */}
-            <SpatialCard className="flex flex-col items-start p-8 group cursor-pointer hover:bg-white/60 transition-colors">
-              <div className="w-12 h-12 rounded-2xl bg-purple-100 text-purple-600 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
-                <GraduationCap weight="duotone" size={28} />
-              </div>
-              <h3 className="font-display font-bold text-xl text-lasu-navy mb-2">H.O.D</h3>
-              <p className="text-sm text-slate-500 mb-8 text-left">Departmental oversight and approvals.</p>
-              <div className="mt-auto flex items-center gap-2 text-purple-600 font-semibold text-sm group-hover:gap-3 transition-all">
-                Login <ArrowRight weight="bold" />
-              </div>
-            </SpatialCard>
+            <Link href="/auth/login" className="block w-full">
+              <SpatialCard className="flex flex-col items-start p-8 group cursor-pointer hover:bg-white/60 transition-colors h-full">
+                <div className="w-12 h-12 rounded-2xl bg-purple-100 text-purple-600 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
+                  <GraduationCap weight="duotone" size={28} />
+                </div>
+                <h3 className="font-display font-bold text-xl text-lasu-navy mb-2">H.O.D</h3>
+                <p className="text-sm text-slate-500 mb-8 text-left">Departmental oversight and approvals.</p>
+                <div className="mt-auto flex items-center gap-2 text-purple-600 font-semibold text-sm group-hover:gap-3 transition-all">
+                  Login <ArrowRight weight="bold" />
+                </div>
+              </SpatialCard>
+            </Link>
 
             {/* Admin Card */}
-            <SpatialCard className="flex flex-col items-start p-8 group cursor-pointer hover:bg-white/60 transition-colors">
-              <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
-                <ShieldCheck weight="duotone" size={28} />
-              </div>
-              <h3 className="font-display font-bold text-xl text-lasu-navy mb-2">Admin</h3>
-              <p className="text-sm text-slate-500 mb-8 text-left">System configuration and security.</p>
-              <div className="mt-auto flex items-center gap-2 text-rose-600 font-semibold text-sm group-hover:gap-3 transition-all">
-                Login <ArrowRight weight="bold" />
-              </div>
-            </SpatialCard>
+            <Link href="/auth/login" className="block w-full">
+              <SpatialCard className="flex flex-col items-start p-8 group cursor-pointer hover:bg-white/60 transition-colors h-full">
+                <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
+                  <ShieldCheck weight="duotone" size={28} />
+                </div>
+                <h3 className="font-display font-bold text-xl text-lasu-navy mb-2">Admin</h3>
+                <p className="text-sm text-slate-500 mb-8 text-left">System configuration and security.</p>
+                <div className="mt-auto flex items-center gap-2 text-rose-600 font-semibold text-sm group-hover:gap-3 transition-all">
+                  Login <ArrowRight weight="bold" />
+                </div>
+              </SpatialCard>
+            </Link>
 
           </div>
         </div>

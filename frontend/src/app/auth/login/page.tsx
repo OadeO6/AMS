@@ -5,7 +5,9 @@ import { SpatialCard } from "@/components/ui/spatial-card";
 import { MagneticButton } from "@/components/ui/magnetic-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { GraduationCap, IdentificationCard, LockKey, ArrowRight, Eye, EyeSlash } from "@phosphor-icons/react/dist/ssr";
+import { GraduationCap, IdentificationCard, LockKey, ArrowRight, Eye, EyeSlash, CheckCircle } from "@phosphor-icons/react/dist/ssr";
+import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
 
 import { useAuthStore } from "@/store/authStore";
 
@@ -17,6 +19,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [showToast, setShowToast] = useState(false);
+  const router = useRouter();
   
   const { login, isLoading } = useAuthStore();
 
@@ -25,8 +29,12 @@ export default function LoginPage() {
     setError("");
     try {
       await login(email, password);
-      // Wait for auth store to fetch profile, then redirect
-      window.location.href = "/dashboard";
+      setShowToast(true);
+      setTimeout(() => {
+        // Read the latest state from the store to ensure we have the role
+        const currentUser = useAuthStore.getState().user;
+        router.push(`/${currentUser?.role || "student"}`);
+      }, 1500);
     } catch (err: any) {
       setError(err.response?.data?.message || "Invalid credentials. Please try again.");
     }
@@ -119,6 +127,26 @@ export default function LoginPage() {
           </form>
 
         </SpatialCard>
+
+        {/* Success Toast */}
+        <AnimatePresence>
+          {showToast && (
+            <motion.div
+              initial={{ opacity: 0, y: 50, scale: 0.9 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.9 }}
+              className="fixed bottom-8 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl rounded-2xl p-4 flex items-center gap-4 z-50 max-w-sm w-full mx-4"
+            >
+              <div className="w-10 h-10 rounded-full bg-green-100 dark:bg-green-500/20 flex items-center justify-center shrink-0">
+                <CheckCircle size={24} weight="fill" className="text-green-600 dark:text-green-400" />
+              </div>
+              <div>
+                <h4 className="font-display font-semibold text-slate-900 dark:text-white">Login Successful</h4>
+                <p className="text-sm text-slate-500 dark:text-slate-400">Welcome to Maven. Redirecting to your portal...</p>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
       </div>
     </AuroraBackground>

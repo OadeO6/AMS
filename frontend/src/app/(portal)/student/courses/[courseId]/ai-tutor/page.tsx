@@ -29,7 +29,15 @@ export default function CourseAiTutorPage({ params }: { params: Promise<{ course
     setLoading(true);
 
     try {
-      const { data } = await api.post(`/student/courses/${courseId}/ai-tutor`, { query: userMessage });
+      const historyPayload = messages.map(m => ({
+        role: m.role === "ai" ? "assistant" : "user",
+        content: m.content
+      }));
+
+      const { data } = await api.post(`/student/courses/${courseId}/ai-tutor`, { 
+        message: userMessage,
+        history: historyPayload
+      });
       setMessages(prev => [...prev, { role: "ai", content: data.reply || "I'm sorry, I couldn't process that request." }]);
     } catch (error) {
       console.error(error);
@@ -40,7 +48,7 @@ export default function CourseAiTutorPage({ params }: { params: Promise<{ course
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-14rem)] mt-4">
+    <div className="flex flex-col h-[85vh] mt-4">
       <div className="flex justify-between items-center mb-6">
         <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
           <Robot weight="duotone" className="text-lasu-blue" />
@@ -51,11 +59,12 @@ export default function CourseAiTutorPage({ params }: { params: Promise<{ course
         </span>
       </div>
 
-      <SpatialCard className="flex-1 flex flex-col p-0 overflow-hidden relative">
-        <div className="absolute top-0 left-0 w-full h-32 bg-lasu-gradient opacity-5 rounded-t-2xl pointer-events-none"></div>
-        
-        {/* Chat History */}
-        <div ref={scrollRef} className="flex-1 overflow-y-auto p-6 flex flex-col gap-6 scroll-smooth">
+      <SpatialCard className="flex-1 p-0 overflow-hidden relative">
+        <div className="flex flex-col h-full">
+          <div className="absolute top-0 left-0 w-full h-32 bg-lasu-gradient opacity-5 rounded-t-2xl pointer-events-none"></div>
+          
+          {/* Chat History */}
+          <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto p-6 flex flex-col gap-6 scroll-smooth">
           {messages.map((msg, idx) => (
             <div key={idx} className={`flex gap-4 max-w-[80%] ${msg.role === "user" ? "self-end flex-row-reverse" : "self-start"}`}>
               <div className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center ${msg.role === "user" ? "bg-lasu-blue text-white shadow-lg shadow-lasu-blue/20" : "bg-purple-100 text-purple-600 dark:bg-purple-500/20"}`}>
@@ -102,6 +111,7 @@ export default function CourseAiTutorPage({ params }: { params: Promise<{ course
           <p className="text-center text-[10px] text-slate-400 mt-3 font-medium tracking-wide">
             AI TUTOR RESPONSES ARE GENERATED AND MAY INACCURATELY REFLECT COURSE MATERIAL
           </p>
+          </div>
         </div>
       </SpatialCard>
     </div>

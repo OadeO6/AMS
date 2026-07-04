@@ -203,8 +203,8 @@ class StorageService:
         If the key starts with ``local/`` (stub from unconfigured storage),
         the key itself is returned unchanged.
         """
-        if object_key.startswith("local/"):
-            return object_key  # stub passthrough for unconfigured dev
+        if object_key.startswith("local/") or object_key.startswith("http"):
+            return object_key  # stub passthrough for unconfigured dev or dummy urls
 
         if not self._configured:
             return object_key  # best-effort passthrough

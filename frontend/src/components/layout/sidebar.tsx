@@ -14,7 +14,8 @@ import {
   GraduationCap,
   Buildings,
   CalendarBlank,
-  ChartBar
+  ChartBar,
+  UserCircle
 } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
@@ -58,6 +59,7 @@ export function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
   const menuItems = user?.role === "admin" ? adminMenuItems : user?.role === "hod" ? hodMenuItems : user?.role === "lecturer" ? lecturerMenuItems : user?.role === "student" ? studentMenuItems : [];
 
   const bottomItems = [
+    { name: "Profile", href: "/profile", icon: UserCircle },
     { name: "Settings", href: "#", icon: GearSix },
   ];
 

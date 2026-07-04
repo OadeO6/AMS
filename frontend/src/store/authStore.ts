@@ -7,6 +7,7 @@ export interface UserProfile {
   first_name: string;
   last_name: string;
   email: string;
+  roles: string[];
   role: string;
   department?: { id: string; name: string };
   matric_num?: string;
@@ -55,7 +56,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       Cookies.remove("refresh_token");
       set({ user: null, isAuthenticated: false, isLoading: false });
       if (typeof window !== "undefined") {
-        window.location.href = "/auth/login";
+        window.location.href = "/";
       }
     }
   },
@@ -64,6 +65,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ isLoading: true });
     try {
       const { data } = await api.get("/auth/me");
+      // Map the backend 'roles' array to a singular 'role' for frontend convenience
+      data.role = data.roles && data.roles.length > 0 ? data.roles[0] : "student";
       set({ user: data, isAuthenticated: true, isLoading: false });
     } catch (error) {
       set({ user: null, isAuthenticated: false, isLoading: false });
