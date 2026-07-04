@@ -429,7 +429,7 @@ class LecturerService:
     # -----------------------------------------------------------------------
 
     async def create_task(
-        self, lecturer: User, offering_id: uuid.UUID, payload: TaskCreate, arq: Any = None
+        self, lecturer: User, offering_id: uuid.UUID, payload: TaskCreate
     ) -> Task:
         offering = await self.get_assigned_offering(lecturer, offering_id)
         if payload.ai_grading and not payload.marking_guide_url:
