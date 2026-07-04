@@ -282,21 +282,26 @@ class GeminiClientWrapper:
         call_type: str = "ingestion", 
         session_id: uuid.UUID | None = None
     ) -> str:
-        """Uploads a file to Gemini and adds it to the specified store. Returns the Gemini file name."""
-        # 1. Upload to Files API
+        """Uploads a file to Gemini and adds it to the specified store. Returns the Gemini document name."""
+        import asyncio
         upload_config = {"display_name": display_name}
-        uploaded_file = await self._execute_with_tracking(
+        operation = await self._execute_with_tracking(
             db, call_type, 1, session_id,
-            self.client.aio.files.upload, file=file_path, config=upload_config
+            self.client.aio.file_search_stores.upload_to_file_search_store, 
+            file_search_store_name=store_name, 
+            file=file_path, 
+            config=upload_config
         )
         
-        # 2. Add to File Search Store
-        await self._execute_with_tracking(
-            db, call_type, 1, session_id,
-            self.client.aio.file_search_stores.documents.create, store_name=store_name, file=uploaded_file.name
-        )
-        
-        return uploaded_file.name
+        # Poll the operation until it's done
+        while not operation.done:
+            await asyncio.sleep(2)
+            operation = await self.client.aio.operations.get(operation=operation)
+            
+        if operation.error:
+            raise Exception(f"Upload failed: {operation.error}")
+            
+        return operation.response.document_name if operation.response else ""
 
     async def delete_file(
         self, 
@@ -305,8 +310,9 @@ class GeminiClientWrapper:
         call_type: str = "ingestion", 
         session_id: uuid.UUID | None = None
     ) -> None:
-        """Deletes a file from Gemini."""
+        """Deletes a document from Gemini File Search Store."""
+        # Note: we are passing document_name here because we switched to the single-step flow.
         await self._execute_with_tracking(
             db, call_type, 1, session_id,
-            self.client.aio.files.delete, name=file_name
+            self.client.aio.file_search_stores.documents.delete, name=file_name
         )
