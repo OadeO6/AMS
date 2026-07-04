@@ -155,6 +155,7 @@ class SubmissionResponse(BaseModel):
     grading_status: GradingStatus
     total_score: float | None
     graded_at: datetime | None
+    answers: list[AnswerResponse] = Field(default_factory=list)
 
 class TaskCreateResponse(BaseModel):
     message: str

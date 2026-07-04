@@ -4,7 +4,7 @@ import Link from "next/link";
 import { CaretLeft } from "@phosphor-icons/react/dist/ssr";
 import { CourseSubnav } from "@/components/lecturer/course-subnav";
 
-export default function CourseLayout({ children, params }: { children: React.ReactNode, params: Promise<{ courseId: string }> }) {
+export default function LecturerCourseLayout({ children, params }: { children: React.ReactNode, params: Promise<{ courseId: string }> }) {
   const { courseId } = use(params);
 
   return (
@@ -14,7 +14,7 @@ export default function CourseLayout({ children, params }: { children: React.Rea
           <CaretLeft size={20} weight="bold" />
         </Link>
         <div>
-          <h1 className="text-2xl font-display font-bold text-lasu-navy dark:text-white">Course Management</h1>
+          <h1 className="text-2xl font-display font-bold text-lasu-navy dark:text-white">Course Workspace</h1>
         </div>
       </div>
 

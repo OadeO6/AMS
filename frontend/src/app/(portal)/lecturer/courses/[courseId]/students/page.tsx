@@ -1,93 +1,95 @@
 "use client";
+
 import React, { useEffect, useState, use } from "react";
 import { api } from "@/lib/api";
 import { SpatialCard } from "@/components/ui/spatial-card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { UserCircle, CheckCircle } from "@phosphor-icons/react/dist/ssr";
+import { User, EnvelopeSimple, CheckCircle, Clock } from "@phosphor-icons/react/dist/ssr";
 
 export default function CourseStudentsPage({ params }: { params: Promise<{ courseId: string }> }) {
   const { courseId } = use(params);
   const [students, setStudents] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchStudents = async () => {
-    try {
-      setLoading(true);
-      const { data } = await api.get(`/lecturer/courses/${courseId}/students`);
-      setStudents(data.students || data || []);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
+    const fetchStudents = async () => {
+      try {
+        const { data } = await api.get(`/lecturer/courses/${courseId}/students`);
+        setStudents(data.students || []);
+      } catch (e) {
+        console.error("Error fetching students:", e);
+      } finally {
+        setLoading(false);
+      }
+    };
+    
     fetchStudents();
   }, [courseId]);
 
-  const handleApprove = async (studentId: string) => {
-    try {
-      await api.patch(`/lecturer/courses/${courseId}/students/${studentId}/approve`);
-      fetchStudents();
-    } catch (e) {
-      console.error(e);
-    }
-  };
+  if (loading) {
+    return <div className="p-8 text-center text-slate-500">Loading enrolled students...</div>;
+  }
 
   return (
-    <div className="flex flex-col gap-6 mt-4">
-      <SpatialCard className="p-1">
-        {loading ? (
-          <div className="p-8 text-center text-slate-500">Loading enrolled students...</div>
-        ) : students.length === 0 ? (
-          <div className="p-8 text-center text-slate-500">No students are currently enrolled in this course.</div>
+    <div className="flex flex-col gap-6">
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-bold text-lasu-navy dark:text-white flex items-center gap-2">
+          <User weight="duotone" className="text-lasu-blue" />
+          Enrolled Students ({students.length})
+        </h2>
+      </div>
+
+      <SpatialCard className="overflow-hidden">
+        {students.length === 0 ? (
+          <div className="p-12 text-center text-slate-500">
+            No students are currently enrolled in this course.
+          </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent bg-transparent border-none shadow-none backdrop-blur-none">
-                <TableHead>Student</TableHead>
-                <TableHead>Matric No.</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {students.map((s) => (
-                <TableRow key={s.id}>
-                  <TableCell>
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400">
-                        <UserCircle size={24} weight="duotone" />
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50">
+                  <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Student Name</th>
+                  <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Email Address</th>
+                  <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Registration Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
+                {students.map((student) => (
+                  <tr key={student.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-full bg-lasu-blue/10 flex items-center justify-center text-lasu-blue font-bold text-xs uppercase">
+                          {student.first_name.charAt(0)}{student.last_name.charAt(0)}
+                        </div>
+                        <span className="font-medium text-lasu-navy dark:text-white">
+                          {student.first_name} {student.last_name}
+                        </span>
                       </div>
-                      <span className="font-medium text-lasu-navy dark:text-white">
-                        {s.first_name} {s.last_name}
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-slate-600 dark:text-slate-400 font-mono text-sm">{s.matric_no}</TableCell>
-                  <TableCell>
-                    {s.status === "approved" ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 text-xs font-semibold">
-                        <CheckCircle weight="fill" /> Approved
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-500/10 text-orange-600 text-xs font-semibold">
-                        Pending
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {s.status !== "approved" && (
-                      <button onClick={() => handleApprove(s.id)} className="px-3 py-1.5 text-xs font-medium bg-lasu-blue/10 text-lasu-blue rounded-lg hover:bg-lasu-blue/20 transition-colors">
-                        Approve
-                      </button>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+                        <EnvelopeSimple size={16} />
+                        {student.email}
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      {student.registration_status === "approved" ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">
+                          <CheckCircle weight="fill" />
+                          Approved
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
+                          <Clock weight="fill" />
+                          {student.registration_status}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </SpatialCard>
     </div>

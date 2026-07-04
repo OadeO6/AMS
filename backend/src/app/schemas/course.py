@@ -112,6 +112,7 @@ class CourseStudentListItem(BaseModel):
     first_name: str
     last_name: str
     email: str
+    matric_num: str | None = None
     registration_status: str
 
 class PaginationMeta(BaseModel):

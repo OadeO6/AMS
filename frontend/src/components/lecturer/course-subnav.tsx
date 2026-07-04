@@ -2,16 +2,18 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { House, Users, ListChecks, CalendarCheck, Table as TableIcon } from "@phosphor-icons/react/dist/ssr";
+import { House, BookOpen, ListChecks, Users, ChartLineUp, ChartBar } from "@phosphor-icons/react/dist/ssr";
 
 export function CourseSubnav({ courseId }: { courseId: string }) {
   const pathname = usePathname();
 
   const links = [
     { name: "Overview", href: `/lecturer/courses/${courseId}`, icon: House, exact: true },
-    { name: "Tasks & Grading", href: `/lecturer/courses/${courseId}/tasks`, icon: ListChecks },
-    { name: "Attendance", href: `/lecturer/courses/${courseId}/attendance`, icon: CalendarCheck },
-    { name: "Gradebook", href: `/lecturer/courses/${courseId}/gradebook`, icon: TableIcon },
+    { name: "Students", href: `/lecturer/courses/${courseId}/students`, icon: Users },
+    { name: "Materials", href: `/lecturer/courses/${courseId}/materials`, icon: BookOpen },
+    { name: "Tasks", href: `/lecturer/courses/${courseId}/tasks`, icon: ListChecks },
+    { name: "Gradebook", href: `/lecturer/courses/${courseId}/gradebook`, icon: ChartLineUp },
+    { name: "Analytics", href: `/lecturer/courses/${courseId}/analytics`, icon: ChartBar },
   ];
 
   return (

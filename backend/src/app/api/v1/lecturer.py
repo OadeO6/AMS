@@ -345,7 +345,20 @@ async def get_submission(
     session: DBSession,
 ):
     svc = LecturerService(session)
-    return await svc.get_submission(current_user, offering_id, task_id, submission_id)
+    sub = await svc.get_submission(current_user, offering_id, task_id, submission_id)
+    answers = await svc.answer_repo.list_by_submission(submission_id)
+    
+    sub_dict = {
+        "id": sub.id,
+        "task_id": sub.task_id,
+        "student_id": sub.student_id,
+        "submitted_at": sub.submitted_at,
+        "grading_status": sub.grading_status,
+        "total_score": sub.total_score,
+        "graded_at": sub.graded_at,
+        "answers": answers,
+    }
+    return SubmissionResponse(**sub_dict)
 
 
 @router.patch(

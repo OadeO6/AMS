@@ -207,6 +207,7 @@ class LecturerService:
                     "first_name": registration.student.first_name,
                     "last_name": registration.student.last_name,
                     "email": registration.student.email,
+                    "matric_num": registration.student.matric_num,
                     "registration_status": registration.status,
                 }
                 for registration in registrations
