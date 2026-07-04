@@ -3,13 +3,14 @@ import logging
 from datetime import datetime, timezone
 from typing import AsyncGenerator
 
+from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 
 from google.genai import types
 
 from app.models.tutor import ChatSession, ChatMessage, GeminiUsageLog, CourseFileSearchStore
-from app.models.course import Course
+from app.models.course import Course, CourseRegistration
 from app.services.gemini_wrapper import (
     GeminiClientWrapper,
     TurnContext,
@@ -22,6 +23,27 @@ from app.services.gemini_wrapper import (
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+
+async def verify_course_authorization(student_id: uuid.UUID, offering_id: uuid.UUID, db: AsyncSession) -> None:
+    """
+    Verify that the student has an approved registration for the course offering.
+    Raises an HTTP 403 Forbidden if the student is not registered or the registration is not approved.
+    """
+    result = await db.execute(
+        select(CourseRegistration)
+        .where(CourseRegistration.student_id == student_id)
+        .where(CourseRegistration.offering_id == offering_id)
+    )
+    registration = result.scalar_one_or_none()
+    
+    if not registration:
+        raise HTTPException(status_code=403, detail="Student is not registered for this course offering.")
+        
+    if registration.status != "approved":
+        raise HTTPException(
+            status_code=403, 
+            detail=f"Course registration is currently {registration.status}. Only approved students can access the AI tutor."
+        )
 
 def build_system_prompt(course: Course, store: CourseFileSearchStore | None) -> str:
     """
