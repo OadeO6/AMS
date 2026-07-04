@@ -13,14 +13,13 @@ from app.models.class_session import Attendance, ClassSession
 from app.models.course import Course, CourseOffering, CourseRegistration
 from app.models.department import Department
 from app.models.faculty import Faculty
-from app.models.gradebook import AITutorRule, GradebookEntry
+from app.models.gradebook import GradebookEntry
 from app.models.material import Material
 from app.models.notification import Notification, UserDeviceToken
 from app.models.task import Answer, Question, Submission, Task
 from app.models.user import User, UserRole
 
 __all__ = [
-    "AITutorRule",
     "AcademicSession",
     "Announcement",
     "AnnouncementView",

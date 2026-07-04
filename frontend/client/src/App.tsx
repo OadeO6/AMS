@@ -17,7 +17,7 @@ import StudentCourses from "./pages/StudentCourses";
 import StudentGrades from "./pages/StudentGrades";
 import StudentAttendance from "./pages/StudentAttendance";
 import StudentAssignments from "./pages/StudentAssignments";
-import StudentTutor from "./pages/StudentTutor";
+
 import StudentMaterials from "./pages/StudentMaterials";
 import StudentAnnouncements from "./pages/StudentAnnouncements";
 import StudentSessions from "./pages/StudentSessions";
@@ -63,7 +63,6 @@ function Router() {
             <Route path="/student/grades" component={StudentGrades} />
             <Route path="/student/attendance" component={StudentAttendance} />
             <Route path="/student/assignments" component={StudentAssignments} />
-            <Route path="/student/tutor" component={StudentTutor} />
             <Route path="/student/courses/:courseOfferingId/materials" component={StudentMaterials} />
             <Route path="/student/courses/:courseOfferingId/assignments" component={StudentAssignments} />
             <Route path="/student/courses/:courseOfferingId/grades" component={StudentGrades} />

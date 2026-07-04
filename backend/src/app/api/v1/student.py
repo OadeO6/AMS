@@ -25,11 +25,9 @@ from app.schemas.student import (
 from app.schemas.task import StudentGradeListResponse
 from app.schemas.task import StudentTaskListResponse, SubmitTaskResponse
 from app.schemas.analytics import StudentGlobalAnalytics, StudentCourseAnalytics
-from app.schemas.ai_tutor import AITutorRequest, AITutorResponse
 from app.services.course import CourseService
 from app.services.student import StudentService
 from app.services.analytics import AnalyticsService
-from app.services.ai_tutor import AITutorService
 
 router = APIRouter(
     prefix="",
@@ -258,7 +256,7 @@ async def get_attendance(
 
 
 # ---------------------------------------------------------------------------
-# Analytics & AI Tutor
+# Analytics
 # ---------------------------------------------------------------------------
 
 
@@ -283,18 +281,3 @@ async def get_course_analytics(
     svc = AnalyticsService(session)
     return await svc.get_student_course_metrics(current_user.id, offering_id)
 
-
-@router.post(
-    "/student/courses/{offering_id}/ai-tutor",
-    response_model=AITutorResponse,
-    status_code=status.HTTP_200_OK,
-    dependencies=[Depends(require_active_semester)],
-)
-async def ai_tutor_chat(
-    offering_id: uuid.UUID,
-    payload: AITutorRequest,
-    current_user: AuthorizedStudent,
-    session: DBSession,
-):
-    svc = AITutorService(session)
-    return await svc.chat(current_user.id, offering_id, payload)

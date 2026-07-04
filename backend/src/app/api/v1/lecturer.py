@@ -10,7 +10,6 @@ import uuid
 from fastapi import APIRouter, Depends, Query, status, File, Form, UploadFile
 from fastapi.responses import JSONResponse
 
-from app.core.arq_pool import ArqPool
 from app.dependencies import AuthorizedLecturer, DBSession
 from app.middleware.active_semester import require_active_semester
 from app.middleware.auth import require_authorized_lecturer
@@ -31,10 +30,8 @@ from app.schemas.course import (
     CourseOfferingResponse, CourseRegistrationStatusUpdate, LecturerCourseListResponse, LecturerCourseDetailResponse, CourseStudentListResponse
 )
 from app.schemas.analytics import LecturerCourseAnalytics, LecturerGlobalAnalytics
-from app.schemas.ai_tutor import AITutorRequest, AITutorResponse, AITutorRuleUpdate, AITutorRulesResponse
 from app.services.lecturer import LecturerService
 from app.services.analytics import AnalyticsService
-from app.services.ai_tutor import AITutorService
 
 router = APIRouter(
     prefix="/lecturer",
@@ -190,10 +187,9 @@ async def create_task(
     payload: TaskCreate,
     current_user: AuthorizedLecturer,
     session: DBSession,
-    arq: ArqPool,
 ):
     svc = LecturerService(session)
-    task = await svc.create_task(current_user, offering_id, payload, arq=arq)
+    task = await svc.create_task(current_user, offering_id, payload)
     return TaskCreateResponse(message="Task created", task=task)
 
 
@@ -572,7 +568,7 @@ async def update_gradebook_entry(
 
 
 # ---------------------------------------------------------------------------
-# Analytics & AI Tutor
+# Analytics
 # ---------------------------------------------------------------------------
 
 
@@ -587,19 +583,3 @@ async def get_course_analytics(offering_id: uuid.UUID, _: AuthorizedLecturer, se
     svc = AnalyticsService(session)
     return await svc.get_lecturer_course_metrics(offering_id)
 
-
-@router.post("/courses/{offering_id}/ai-tutor", response_model=AITutorResponse, status_code=status.HTTP_200_OK)
-async def ai_tutor(
-    offering_id: uuid.UUID, payload: AITutorRequest, current_user: AuthorizedLecturer, session: DBSession
-):
-    svc = AITutorService(session)
-    return await svc.chat(current_user.id, offering_id, payload)
-
-
-@router.patch("/courses/{offering_id}/ai-tutor/rules", response_model=AITutorRulesResponse, status_code=status.HTTP_200_OK)
-async def update_ai_tutor_rules(
-    offering_id: uuid.UUID, payload: AITutorRuleUpdate, _: AuthorizedLecturer, session: DBSession
-):
-    svc = AITutorService(session)
-    await svc.update_rules(offering_id, payload.rules)
-    return AITutorRulesResponse(message="AI Tutor rules updated successfully.", rules=payload.rules)

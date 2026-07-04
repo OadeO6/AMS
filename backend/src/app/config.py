@@ -117,10 +117,7 @@ class Settings(BaseSettings):
     S3_BUCKET_NAME: str | None = None
     S3_ENDPOINT_URL: str | None = None
 
-    OPENAI_API_KEY: str | None = None
-
-    VECTOR_DB_URL: str | None = None
-    VECTOR_DB_API_KEY: str | None = None
+    GEMINI_API_KEY: str | None = None
 
     # ------------------------------------------------------------------
     # Notification Subsystem

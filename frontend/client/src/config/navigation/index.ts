@@ -6,7 +6,6 @@ import {
   Users, 
   Settings, 
   Bell, 
-  Sparkles,
   GraduationCap,
   FileText,
   ClipboardList,
@@ -27,7 +26,6 @@ export const studentNavigation: NavItem[] = [
   { label: "Assignments", icon: ClipboardList, path: "/student/assignments" },
   { label: "Attendance", icon: Calendar, path: "/student/attendance" },
   { label: "Grades", icon: Award, path: "/student/grades" },
-  { label: "AI Tutor", icon: Sparkles, path: "/student/tutor" },
   { label: "Settings", icon: Settings, path: "/student/settings" },
 ];
 

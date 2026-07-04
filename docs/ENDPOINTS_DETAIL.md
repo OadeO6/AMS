@@ -649,27 +649,7 @@ For a concise route-list overview, see `ENDPOINTS.md`.
 <summary><strong>GET /student/courses/{offering_id}/analytics</strong> — View course analytics (planned)</summary>
 </details>
 
-<details>
-<summary><strong>POST /student/courses/{offering_id}/ai-tutor</strong> — Chat with AI tutor (planned)</summary>
 
-**Path Parameters:** `offering_id`
-
-**Request Body:**
-```json
-{
-  "message": "string",
-  "context_material_id": "string (uuid) | null",
-  "history": [{ "role": "user | assistant", "content": "string" }]
-}
-```
-
-**Response:**
-```json
-{
-  "reply": "string"
-}
-```
-</details>
 
 
 ---
@@ -1492,49 +1472,7 @@ Note: Deleting a task will also permanently delete all associated student submis
 <summary><strong>GET /lecturer/analytics</strong> — View overall lecturer analytics (planned)</summary>
 </details>
 
-<details>
-<summary><strong>PATCH /lecturer/courses/{offering_id}/ai-tutor/rules</strong> — Set or update AI tutor instructions for a course</summary>
 
-**Path Parameters:** `offering_id`
-
-**Request Body:**
-```json
-{
-  "rules": "string (freeform instructions for the AI)"
-}
-```
-
-**Response:**
-```json
-{
-  "message": "string",
-  "rules": "string"
-}
-```
-</details>
-
-<details>
-<summary><strong>POST /lecturer/courses/{offering_id}/ai-tutor</strong> — Chat with AI tutor as a lecturer</summary>
-
-**Path Parameters:** `offering_id`
-
-**Request Body:**
-```json
-{
-  "message": "string",
-  "context_material_id": "string (uuid) | null",
-  "history": [{ "role": "user | assistant", "content": "string" }]
-}
-```
-
-**Response:**
-```json
-{
-  "reply": "string"
-}
-```
-</details>
----
 
 ## HOD
 

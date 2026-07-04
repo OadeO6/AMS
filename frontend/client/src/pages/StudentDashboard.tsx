@@ -20,7 +20,6 @@ export default function StudentDashboard() {
     { icon: FileText, label: "Assignments", href: "/student/assignments" },
     { icon: Calendar, label: "Attendance", href: "/student/attendance" },
     { icon: TrendingUp, label: "Grades", href: "/student/grades" },
-    { icon: MessageSquare, label: "AI Tutor", href: "/student/tutor" },
   ];
 
   // Show loading state while auth is being verified

@@ -97,8 +97,6 @@
 [x] GET    /student/analytics
 [x] GET    /student/courses/:courseId/analytics
 
-# AI Tutor
-[x] POST   /student/courses/:courseId/ai-tutor
 ```
 → See: [`ENDPOINTS_DETAIL.md` — Student](./ENDPOINTS_DETAIL.md#student)
 
@@ -164,9 +162,6 @@
 [x] GET    /lecturer/courses/:courseId/analytics
 [x] GET    /lecturer/analytics
 
-# AI Tutor
-[x] POST   /lecturer/courses/:courseId/ai-tutor
-[x] PATCH  /lecturer/courses/:courseId/ai-tutor/rules
 ```
 → See: [`ENDPOINTS_DETAIL.md` — Lecturer](./ENDPOINTS_DETAIL.md#lecturer)
 
