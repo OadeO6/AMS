@@ -17,6 +17,13 @@ from app.models.gradebook import GradebookEntry
 from app.models.material import Material
 from app.models.notification import Notification, UserDeviceToken
 from app.models.task import Answer, Question, Submission, Task
+from app.models.tutor import (
+    ChatMessage,
+    ChatSession,
+    CourseFileSearchStore,
+    GeminiUsageLog,
+    MaterialIndexStatus,
+)
 from app.models.user import User, UserRole
 
 __all__ = [
@@ -27,13 +34,18 @@ __all__ = [
     "Attendance",
     "Base",
     "ClassSession",
+    "ChatMessage",
+    "ChatSession",
     "Course",
+    "CourseFileSearchStore",
     "CourseOffering",
     "CourseRegistration",
     "Department",
     "Faculty",
+    "GeminiUsageLog",
     "GradebookEntry",
     "Material",
+    "MaterialIndexStatus",
     "Notification",
     "Question",
     "Semester",
