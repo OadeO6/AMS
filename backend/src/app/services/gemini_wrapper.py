@@ -1,0 +1,216 @@
+import logging
+import uuid
+from collections.abc import AsyncGenerator
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+
+from google import genai
+from google.genai import types
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.tutor import GeminiUsageLog
+
+logger = logging.getLogger(__name__)
+
+# ------------------------------------------------------------------
+# Turn Context Types
+# ------------------------------------------------------------------
+
+@dataclass
+class PreviousInteractionContext:
+    """Context strategy: continue from a recent Interaction ID."""
+    last_interaction_id: str
+    student_message: str
+
+@dataclass
+class SummaryReplayContext:
+    """Context strategy: fallback using the rolling summary."""
+    rolling_summary: str
+    student_message: str
+
+@dataclass
+class FullHistoryContext:
+    """Context strategy: pass the entire un-summarized session history."""
+    history: list[types.Content]
+    student_message: str
+
+TurnContext = PreviousInteractionContext | SummaryReplayContext | FullHistoryContext
+
+
+# ------------------------------------------------------------------
+# Result Types
+# ------------------------------------------------------------------
+
+@dataclass
+class GeminiStreamChunk:
+    text: str
+
+@dataclass
+class GeminiStreamResult:
+    interaction_id: str | None
+    prompt_token_count: int | None
+    candidate_token_count: int | None
+    status_code: int
+    headers: dict[str, str]
+
+
+# ------------------------------------------------------------------
+# Tool Stubs
+# ------------------------------------------------------------------
+
+def get_course_outline(course_id: str) -> str | None:
+    """
+    Retrieve the official course outline/syllabus.
+    
+    Returns the course outline as a string if available, or None if not found.
+    """
+    # STUB: The actual handler is implemented in Epic D.
+    pass
+
+
+# ------------------------------------------------------------------
+# Rate Limiter Interface Stub
+# ------------------------------------------------------------------
+
+class GeminiRateLimiterInterface:
+    """
+    Abstract interface for the B2 Rate Limiter.
+    """
+    async def acquire(self, priority: int = 0) -> None:
+        """Block until a slot is available."""
+        pass
+
+    def report_result(self, status_code: int, response_headers: dict[str, str]) -> None:
+        """Feed real response data back to adapt pacing."""
+        pass
+
+
+# ------------------------------------------------------------------
+# Client Wrapper
+# ------------------------------------------------------------------
+
+class GeminiClientWrapper:
+    """
+    Sole component permitted to call the google-genai SDK.
+    Handles TurnContext mapping, tool attachment, streaming, and rate limiter hooks.
+    """
+    def __init__(
+        self, 
+        api_key: str, 
+        model_id: str, 
+        rate_limiter: GeminiRateLimiterInterface | None = None
+    ):
+        self.client = genai.Client(api_key=api_key)
+        self.model_id = model_id
+        self.rate_limiter = rate_limiter
+
+    async def generate_chat_turn(
+        self,
+        context: TurnContext,
+        system_instruction: str,
+        db: AsyncSession,
+        call_type: str = "chat_turn",
+        session_id: uuid.UUID | None = None,
+        file_search_store_name: str | None = None,
+    ) -> AsyncGenerator[GeminiStreamChunk | GeminiStreamResult, None]:
+        
+        # 1. Build Tools
+        tools: list[Any] = [get_course_outline]
+        
+        if file_search_store_name:
+            tools.append(
+                types.Tool(
+                    file_search=types.FileSearch(
+                        file_search_store_names=[file_search_store_name]
+                    )
+                )
+            )
+
+        # 2. Map Context Arguments
+        kwargs: dict[str, Any] = {
+            "model": self.model_id,
+            "system_instruction": system_instruction,
+            "tools": tools,
+            "stream": True,
+        }
+
+        if isinstance(context, PreviousInteractionContext):
+            kwargs["previous_interaction_id"] = context.last_interaction_id
+            kwargs["input"] = context.student_message
+        
+        elif isinstance(context, SummaryReplayContext):
+            combined_input = f"Session History Summary:\n{context.rolling_summary}\n\nStudent: {context.student_message}"
+            kwargs["input"] = combined_input
+
+        elif isinstance(context, FullHistoryContext):
+            new_msg = types.Content(role="user", parts=[types.Part.from_text(text=context.student_message)])
+            kwargs["input"] = context.history + [new_msg]
+            
+        else:
+            raise ValueError(f"Unknown TurnContext type: {type(context)}")
+
+        # 3. Rate Limiting (Acquire)
+        # Background calls (ingestion, summary) use lower priority = 1 to yield to interactive turns
+        priority = 0 if call_type == "chat_turn" else 1
+        if self.rate_limiter:
+            await self.rate_limiter.acquire(priority=priority)
+
+        status_code = 200
+        headers: dict[str, str] = {}
+        interaction_id = None
+        prompt_tokens = None
+        candidate_tokens = None
+
+        # 4. Execute API Call
+        try:
+            response_stream = await self.client.aio.interactions.create(**kwargs)
+            
+            async for chunk in response_stream:
+                if chunk.text:
+                    yield GeminiStreamChunk(text=chunk.text)
+                
+                # Update metadata from chunks
+                if getattr(chunk, 'interaction_id', None):
+                    interaction_id = chunk.interaction_id
+                
+                if getattr(chunk, 'usage_metadata', None):
+                    prompt_tokens = chunk.usage_metadata.prompt_token_count
+                    candidate_tokens = chunk.usage_metadata.candidates_token_count
+
+        except Exception as e:
+            # Attempt to extract raw headers and status code from API errors
+            status_code = getattr(e, 'code', 500)
+            if hasattr(e, 'response') and hasattr(e.response, 'headers'):
+                headers = dict(e.response.headers)
+            raise e
+            
+        finally:
+            # 5. Rate Limiting (Report Result)
+            if self.rate_limiter:
+                self.rate_limiter.report_result(status_code, headers)
+
+            # 6. Usage Logging (B3) — one row per call, always
+            was_rate_limited = status_code == 429
+            log_row = GeminiUsageLog(
+                id=uuid.uuid4(),
+                session_id=session_id,
+                call_type=call_type,
+                status_code=status_code,
+                was_rate_limited=was_rate_limited,
+                prompt_token_count=prompt_tokens,
+                candidate_token_count=candidate_tokens,
+                created_at=datetime.now(timezone.utc),
+            )
+            db.add(log_row)
+            # Flush without full commit — caller owns the transaction boundary
+            await db.flush()
+
+            # Yield final metadata result
+            yield GeminiStreamResult(
+                interaction_id=interaction_id,
+                prompt_token_count=prompt_tokens,
+                candidate_token_count=candidate_tokens,
+                status_code=status_code,
+                headers=headers
+            )
