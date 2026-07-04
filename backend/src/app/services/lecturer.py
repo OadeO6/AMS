@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from datetime import UTC, datetime
 
+from arq import ArqRedis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import ForbiddenError, NotFoundError, ValidationError
@@ -228,10 +228,10 @@ class LecturerService:
         return await self.material_repo.list_by_offering(offering_id)
 
     async def create_material(
-        self, lecturer: User, offering_id: uuid.UUID, payload: MaterialCreate
+        self, lecturer: User, offering_id: uuid.UUID, payload: MaterialCreate, arq: ArqRedis
     ) -> Material:
         await self.get_assigned_offering(lecturer, offering_id)
-        return await self.material_repo.create(
+        mat = await self.material_repo.create(
             offering_id=offering_id,
             uploaded_by=lecturer.id,
             title=payload.title,
@@ -239,6 +239,9 @@ class LecturerService:
             file_url=payload.file_url,
             visibility=payload.visibility.value,
         )
+        if mat.visibility in ("ai_only", "both"):
+            await arq.enqueue_job("ingest_material_task", material_id=str(mat.id))
+        return mat
 
     async def update_material(
         self,
@@ -246,15 +249,48 @@ class LecturerService:
         offering_id: uuid.UUID,
         material_id: uuid.UUID,
         payload: MaterialUpdate,
+        arq: ArqRedis,
     ) -> Material:
+        from app.models.tutor import MaterialIndexStatus
+        from sqlalchemy import select
+        
         await self.get_assigned_offering(lecturer, offering_id)
         material = await self.material_repo.get_by_id(material_id)
         if not material or material.offering_id != offering_id:
             raise NotFoundError("Material not found")
+            
+        old_visibility = material.visibility
+        old_file_url = material.file_url
+            
         updates = payload.model_dump(exclude_none=True)
         if "visibility" in updates:
             updates["visibility"] = updates["visibility"].value
-        return await self.material_repo.update(material, **updates)
+            
+        mat = await self.material_repo.update(material, **updates)
+        
+        # D3 Trigger: Re-index if visibility changed (to something indexable) or file changed
+        needs_reindex = False
+        new_vis = mat.visibility
+        if new_vis in ("ai_only", "both"):
+            if old_visibility not in ("ai_only", "both"):
+                needs_reindex = True
+            elif "file_url" in updates and updates["file_url"] != old_file_url:
+                needs_reindex = True
+
+        if needs_reindex:
+            # Mark status as stale_needs_reindex
+            status_res = await self.session.execute(
+                select(MaterialIndexStatus).where(MaterialIndexStatus.material_id == material.id)
+            )
+            status_record = status_res.scalar_one_or_none()
+            if status_record:
+                status_record.status = "stale_needs_reindex"
+                self.session.add(status_record)
+                await self.session.flush()
+                
+            await arq.enqueue_job("ingest_material_task", material_id=str(mat.id))
+            
+        return mat
 
     async def delete_material(
         self, lecturer: User, offering_id: uuid.UUID, material_id: uuid.UUID

@@ -214,3 +214,99 @@ class GeminiClientWrapper:
                 status_code=status_code,
                 headers=headers
             )
+
+    # ------------------------------------------------------------------
+    # Ingestion API Wrappers
+    # ------------------------------------------------------------------
+
+    async def _execute_with_tracking(
+        self,
+        db: AsyncSession,
+        call_type: str,
+        priority: int,
+        session_id: uuid.UUID | None,
+        func,
+        *args,
+        **kwargs
+    ) -> Any:
+        """Helper to wrap unary Gemini API calls with rate limiting and logging."""
+        if self.rate_limiter:
+            await self.rate_limiter.acquire(priority=priority)
+            
+        status_code = 200
+        headers: dict[str, str] = {}
+        
+        try:
+            return await func(*args, **kwargs)
+        except Exception as e:
+            status_code = getattr(e, 'code', 500)
+            if hasattr(e, 'response') and hasattr(e.response, 'headers'):
+                headers = dict(e.response.headers)
+            raise e
+        finally:
+            if self.rate_limiter:
+                self.rate_limiter.report_result(status_code, headers)
+            was_rate_limited = status_code == 429
+            log_row = GeminiUsageLog(
+                id=uuid.uuid4(),
+                session_id=session_id,
+                call_type=call_type,
+                status_code=status_code,
+                was_rate_limited=was_rate_limited,
+                created_at=datetime.now(timezone.utc),
+            )
+            db.add(log_row)
+            await db.flush()
+
+    async def create_file_search_store(
+        self, 
+        db: AsyncSession, 
+        display_name: str, 
+        call_type: str = "ingestion", 
+        session_id: uuid.UUID | None = None
+    ) -> str:
+        """Create a new file search store and return its unique name."""
+        config = types.CreateFileSearchStoreConfig(display_name=display_name)
+        store = await self._execute_with_tracking(
+            db, call_type, 1, session_id,
+            self.client.aio.file_search_stores.create, config=config
+        )
+        return store.name
+
+    async def upload_file_to_store(
+        self, 
+        db: AsyncSession, 
+        file_path: str, 
+        display_name: str, 
+        store_name: str, 
+        call_type: str = "ingestion", 
+        session_id: uuid.UUID | None = None
+    ) -> str:
+        """Uploads a file to Gemini and adds it to the specified store. Returns the Gemini file name."""
+        # 1. Upload to Files API
+        upload_config = {"display_name": display_name}
+        uploaded_file = await self._execute_with_tracking(
+            db, call_type, 1, session_id,
+            self.client.aio.files.upload, file=file_path, config=upload_config
+        )
+        
+        # 2. Add to File Search Store
+        await self._execute_with_tracking(
+            db, call_type, 1, session_id,
+            self.client.aio.file_search_stores.documents.create, store_name=store_name, file=uploaded_file.name
+        )
+        
+        return uploaded_file.name
+
+    async def delete_file(
+        self, 
+        db: AsyncSession, 
+        file_name: str, 
+        call_type: str = "ingestion", 
+        session_id: uuid.UUID | None = None
+    ) -> None:
+        """Deletes a file from Gemini."""
+        await self._execute_with_tracking(
+            db, call_type, 1, session_id,
+            self.client.aio.files.delete, name=file_name
+        )

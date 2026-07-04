@@ -10,6 +10,8 @@ import uuid
 from fastapi import APIRouter, Depends, Query, status, File, Form, UploadFile
 from fastapi.responses import JSONResponse
 
+from arq import ArqRedis
+from app.core.arq_pool import get_arq_pool
 from app.dependencies import AuthorizedLecturer, DBSession
 from app.middleware.active_semester import require_active_semester
 from app.middleware.auth import require_authorized_lecturer
@@ -114,6 +116,7 @@ async def upload_material(
     type: str = Form(...),
     visibility: str = Form(...),
     file: UploadFile = File(...),
+    arq: ArqRedis = Depends(get_arq_pool),
 ):
     from app.schemas.material import MaterialCreate
     from app.services.storage import storage_service
@@ -126,7 +129,7 @@ async def upload_material(
 
     payload = MaterialCreate(title=title, type=type, visibility=visibility, file_url=object_key)
     svc = LecturerService(session)
-    mat = await svc.create_material(current_user, offering_id, payload)
+    mat = await svc.create_material(current_user, offering_id, payload, arq)
     return MaterialUploadResponse(message="Uploaded successfully", material=mat)
 
 
@@ -137,9 +140,10 @@ async def update_material(
     payload: MaterialUpdate,
     current_user: AuthorizedLecturer,
     session: DBSession,
+    arq: ArqRedis = Depends(get_arq_pool),
 ):
     svc = LecturerService(session)
-    mat = await svc.update_material(current_user, offering_id, material_id, payload)
+    mat = await svc.update_material(current_user, offering_id, material_id, payload, arq)
     return MaterialUpdateResponse(message="Updated successfully", material=mat)
 
 

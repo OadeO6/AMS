@@ -240,6 +240,22 @@ class StorageService:
                 status_code=500, detail=f"URL generation failed: {exc}"
             ) from exc
 
+    async def download_file_to_path(self, object_key: str, dest_path: str) -> None:
+        """Download an object from S3 directly to a local file path."""
+        if object_key.startswith("local/") or not self._configured:
+            # Stub mode: write dummy text so ingestion testing works locally
+            with open(dest_path, "wb") as f:
+                f.write(b"Dummy content for local development.")
+            return
+            
+        try:
+            async with self._client() as s3:
+                await s3.download_file(self._bucket, object_key, dest_path)
+            logger.info("storage.download_ok", object_key=object_key)
+        except (BotoCoreError, ClientError) as exc:
+            logger.error("storage.download_failed", error=str(exc))
+            raise AppException(status_code=500, detail=f"File download failed: {exc}") from exc
+
     # ------------------------------------------------------------------
     # Delete
     # ------------------------------------------------------------------
