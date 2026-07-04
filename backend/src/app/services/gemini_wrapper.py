@@ -8,8 +8,10 @@ from typing import Any
 from google import genai
 from google.genai import types, interactions
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 
 from app.models.tutor import GeminiUsageLog
+from app.models.course import Course
 
 logger = logging.getLogger(__name__)
 
@@ -59,14 +61,24 @@ class GeminiStreamResult:
 # Tool Stubs
 # ------------------------------------------------------------------
 
-def get_course_outline(course_id: str) -> str | None:
+async def get_course_outline(course_id: str, db: AsyncSession) -> str | None:
     """
     Retrieve the official course outline/syllabus.
     
     Returns the course outline as a string if available, or None if not found.
     """
-    # STUB: The actual handler is implemented in Epic D.
-    pass
+    try:
+        course_uuid = uuid.UUID(course_id)
+    except ValueError:
+        return None
+        
+    result = await db.execute(select(Course).where(Course.id == course_uuid))
+    course = result.scalar_one_or_none()
+    
+    if not course or not course.description:
+        return None
+        
+    return course.description
 
 
 # ------------------------------------------------------------------

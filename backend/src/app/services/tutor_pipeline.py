@@ -8,7 +8,8 @@ from sqlalchemy import select, func
 
 from google.genai import types
 
-from app.models.tutor import ChatSession, ChatMessage, GeminiUsageLog
+from app.models.tutor import ChatSession, ChatMessage, GeminiUsageLog, CourseFileSearchStore
+from app.models.course import Course
 from app.services.gemini_wrapper import (
     GeminiClientWrapper,
     TurnContext,
@@ -21,6 +22,25 @@ from app.services.gemini_wrapper import (
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+
+def build_system_prompt(course: Course, store: CourseFileSearchStore | None) -> str:
+    """
+    Build the system prompt for the chat session according to spec §2.
+    """
+    if store and store.system_prompt_override:
+        return store.system_prompt_override
+        
+    return f"""You are an AI tutor for the course "{course.title}" ({course.code}).
+Your audience is university undergraduates. Your role is to guide students toward
+understanding rather than simply providing answers — but be direct when a student
+is genuinely stuck, asks for a definition, or needs a factual clarification.
+
+Ground all course-specific and factual claims in the course materials available
+to you via File Search. When a topic is not covered by the materials, say so
+plainly rather than drawing on general knowledge alone.
+
+Course outline: use the get_course_outline tool to retrieve it if relevant."""
+
 
 async def resolve_turn_context(session: ChatSession, db: AsyncSession, student_message: str) -> TurnContext:
     """
