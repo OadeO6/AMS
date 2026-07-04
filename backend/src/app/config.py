@@ -120,6 +120,19 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str | None = None
 
     # ------------------------------------------------------------------
+    # AI Tutor (Gemini)
+    # ------------------------------------------------------------------
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_TIER: str = "free"                        # "free" | "paid"
+    GEMINI_RETENTION_SAFETY_MARGIN_HOURS: int = 18   # keep under free tier's ~24h window
+    GEMINI_SHORT_SESSION_TURN_THRESHOLD: int = 6
+    GEMINI_SUMMARY_COMPACT_INTERVAL: int = 10
+    GEMINI_SUMMARY_STALENESS_TURNS: int = 2
+    GEMINI_MAX_QUEUE_WAIT_SECONDS: int = 30
+    GEMINI_CIRCUIT_BREAKER_THRESHOLD: int = 5
+    GEMINI_CIRCUIT_BREAKER_COOLDOWN_SECONDS: int = 60
+
+    # ------------------------------------------------------------------
     # Notification Subsystem
     # ------------------------------------------------------------------
     # Email (SendGrid or SMTP)
