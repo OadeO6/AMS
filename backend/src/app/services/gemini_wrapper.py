@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from google import genai
-from google.genai import types
+from google.genai import types, interactions
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.tutor import GeminiUsageLog
@@ -116,16 +116,35 @@ class GeminiClientWrapper:
     ) -> AsyncGenerator[GeminiStreamChunk | GeminiStreamResult, None]:
         
         # 1. Build Tools
-        tools: list[Any] = [get_course_outline]
+        # interactions.create requires ToolParam dicts with a discriminated 'type' key —
+        # NOT types.Tool Pydantic objects or raw Python callables (those only work with
+        # generate_content's pre-processing layer, not the Interactions API).
+        tools: list[dict[str, Any]] = [
+            {
+                "type": "function",
+                "name": "get_course_outline",
+                "description": (
+                    "Retrieve the official course outline/syllabus for a given course. "
+                    "Returns the outline as a string if available, or null if not found."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "course_id": {
+                            "type": "string",
+                            "description": "The unique identifier of the course."
+                        }
+                    },
+                    "required": ["course_id"]
+                }
+            }
+        ]
         
         if file_search_store_name:
-            tools.append(
-                types.Tool(
-                    file_search=types.FileSearch(
-                        file_search_store_names=[file_search_store_name]
-                    )
-                )
-            )
+            tools.append({
+                "type": "file_search",
+                "file_search_store_names": [file_search_store_name]
+            })
 
         # 2. Map Context Arguments
         kwargs: dict[str, Any] = {
@@ -144,8 +163,26 @@ class GeminiClientWrapper:
             kwargs["input"] = combined_input
 
         elif isinstance(context, FullHistoryContext):
-            new_msg = types.Content(role="user", parts=[types.Part.from_text(text=context.student_message)])
-            kwargs["input"] = context.history + [new_msg]
+            # Convert list[types.Content] to the list[StepParam] format that the
+            # Interactions API expects. We must use interactions.UserInputStep and 
+            # interactions.ModelOutputStep with a list of interactions.TextContent objects.
+            def _content_to_step(content: types.Content) -> Any:
+                text_parts = [
+                    interactions.TextContent(text=p.text) 
+                    for p in (content.parts or []) if getattr(p, "text", None)
+                ]
+                if content.role == "user":
+                    return interactions.UserInputStep(content=text_parts)
+                else:
+                    return interactions.ModelOutputStep(content=text_parts)
+            
+            steps: list[Any] = [_content_to_step(c) for c in context.history]
+            steps.append(
+                interactions.UserInputStep(
+                    content=[interactions.TextContent(text=context.student_message)]
+                )
+            )
+            kwargs["input"] = steps
             
         else:
             raise ValueError(f"Unknown TurnContext type: {type(context)}")
@@ -166,17 +203,26 @@ class GeminiClientWrapper:
         try:
             response_stream = await self.client.aio.interactions.create(**kwargs)
             
-            async for chunk in response_stream:
-                if chunk.text:
-                    yield GeminiStreamChunk(text=chunk.text)
+            async for event in response_stream:
+                event_type = getattr(event, 'event_type', None)
                 
-                # Update metadata from chunks
-                if getattr(chunk, 'interaction_id', None):
-                    interaction_id = chunk.interaction_id
+                # step.delta — streamed text/tool chunks
+                if event_type == 'step.delta':
+                    delta = getattr(event, 'delta', None)
+                    if delta is not None and getattr(delta, 'type', None) == 'text':
+                        text = getattr(delta, 'text', None)
+                        if text:
+                            yield GeminiStreamChunk(text=text)
                 
-                if getattr(chunk, 'usage_metadata', None):
-                    prompt_tokens = chunk.usage_metadata.prompt_token_count
-                    candidate_tokens = chunk.usage_metadata.candidates_token_count
+                # interaction.completed — final metadata (interaction_id + token counts)
+                elif event_type == 'interaction.completed':
+                    completed_interaction = getattr(event, 'interaction', None)
+                    if completed_interaction is not None:
+                        interaction_id = getattr(completed_interaction, 'id', None)
+                        usage = getattr(completed_interaction, 'usage', None)
+                        if usage is not None:
+                            prompt_tokens = getattr(usage, 'total_input_tokens', None)
+                            candidate_tokens = getattr(usage, 'total_output_tokens', None)
 
         except Exception as e:
             # Attempt to extract raw headers and status code from API errors
