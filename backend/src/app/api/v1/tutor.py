@@ -8,7 +8,12 @@ from sqlalchemy import select, and_
 from app.dependencies import DBSession, AuthorizedStudent
 from app.models.tutor import ChatSession, CourseFileSearchStore, ChatMessage
 from app.models.course import Course
-from app.services.tutor_pipeline import verify_course_authorization, execute_chat_turn, build_system_prompt
+from app.services.tutor_pipeline import (
+    verify_course_authorization,
+    execute_chat_turn,
+    build_system_prompt,
+    create_fork_session,
+)
 from app.services.gemini_wrapper import GeminiClientWrapper
 from app.config import settings
 from pydantic import BaseModel, ConfigDict
@@ -38,6 +43,9 @@ class SessionResponse(BaseModel):
     
 class ChatTurnRequest(BaseModel):
     student_message: str
+
+class ForkRequest(BaseModel):
+    message_id: uuid.UUID
 
 # -----------------------------------------------------------------------------
 # Endpoints
@@ -244,3 +252,77 @@ async def chat_turn(
             yield f"event: error\\ndata: {str(e)}\\n\\n"
             
     return StreamingResponse(sse_generator(), media_type="text/event-stream")
+
+
+@router.post("/sessions/{session_id}/fork", response_model=SessionResponse, status_code=201)
+async def fork_session(
+    session_id: uuid.UUID,
+    body: ForkRequest,
+    student: AuthorizedStudent,
+    db: DBSession
+):
+    """F4: Fork a session at a fork-suggestion message (spec §4.1).
+
+    Creates a new child session seeded with a primer built by C5's
+    `create_fork_session`. The client references the message carrying the
+    fork-suggestion payload (produced by C4); the endpoint looks up the
+    topic/reason from `ChatMessage.metadata_json` rather than requiring the
+    client to re-submit them.
+
+    Returns the new child session's ID and metadata only — the student sends
+    the first message themselves via the F2 chat endpoint.
+    """
+    # 1. Fetch parent session scoped to the calling student (ownership).
+    parent_session = await db.scalar(
+        select(ChatSession)
+        .where(ChatSession.id == session_id)
+        .where(ChatSession.student_id == student.id)
+    )
+    if not parent_session:
+        raise HTTPException(status_code=404, detail="Session not found.")
+
+    # 2. F3 authorization check — same as F1/F2, before any fork creation.
+    await verify_course_authorization(student.id, parent_session.offering_id, db)
+
+    # 3. Fetch the referenced message and validate it belongs to this session
+    #    and carries a real (non-None) fork_suggestion payload from C4.
+    origin_message = await db.scalar(
+        select(ChatMessage)
+        .where(ChatMessage.id == body.message_id)
+        .where(ChatMessage.session_id == parent_session.id)
+    )
+    if not origin_message:
+        raise HTTPException(status_code=404, detail="Message not found.")
+
+    fork_suggestion = (origin_message.metadata_json or {}).get("fork_suggestion")
+    if not fork_suggestion:
+        raise HTTPException(
+            status_code=400,
+            detail="Referenced message has no fork suggestion payload.",
+        )
+
+    # C5's build_fork_primer expects a reason string; the C4 payload is a
+    # dict shaped {"topic": ..., "reason": ...}.
+    fork_reason = fork_suggestion.get("reason") or ""
+
+    # 4. Create the child session via C5 (flushes, does not commit).
+    new_session = await create_fork_session(
+        parent_session=parent_session,
+        origin_message_id=body.message_id,
+        fork_reason=fork_reason,
+        db=db,
+    )
+
+    await db.commit()
+    await db.refresh(new_session)
+
+    return {
+        "id": new_session.id,
+        "offering_id": new_session.offering_id,
+        "title": new_session.title,
+        "parent_session_id": new_session.parent_session_id,
+        "is_fork": new_session.parent_session_id is not None,
+        "message_count": new_session.message_count,
+        "created_at": new_session.created_at,
+        "updated_at": new_session.updated_at,
+    }

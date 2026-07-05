@@ -260,5 +260,6 @@
 [x] GET    /tutor/sessions/:sessionId
 [x] DELETE /tutor/sessions/:sessionId
 [x] POST   /tutor/sessions/:sessionId/chat
+[x] POST   /tutor/sessions/:sessionId/fork
 ```
 → See: [`ENDPOINTS_DETAIL.md` — AI Tutor](./ENDPOINTS_DETAIL.md#ai-tutor)

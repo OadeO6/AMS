@@ -2621,6 +2621,42 @@ data: {"prompt_token_count": 10, "candidate_token_count": 50, "fork_suggestion":
 - `403`: Student is not registered for this course offering or registration is not approved.
 </details>
 
+<details>
+<summary><strong>POST /tutor/sessions/{sessionId}/fork</strong> — Fork a session at a fork-suggestion message</summary>
+
+**Auth**: Student (Owner, Registration Approved for Offering)
+
+**Path Parameters:** `sessionId`
+
+**Request Body:**
+```json
+{
+  "message_id": "uuid"
+}
+```
+The `message_id` references the `ChatMessage` carrying the C4 fork-suggestion payload in its `metadata_json`. The endpoint looks up the topic/reason from that payload; the client does not re-submit them.
+
+**Response:** `201 Created`
+```json
+{
+  "id": "uuid",
+  "offering_id": "uuid",
+  "title": "string | null",
+  "parent_session_id": "uuid",
+  "is_fork": true,
+  "message_count": 0,
+  "created_at": "datetime",
+  "updated_at": "datetime"
+}
+```
+The new child session is seeded with a primer built by `build_fork_primer()` (stored in `rolling_summary`); the student sends the first message themselves via the chat endpoint.
+
+**Errors:**
+- `404`: Parent session or referenced message not found (including when the session is not owned by the calling student).
+- `403`: Student is not registered for this course offering or registration is not approved (F3 authorization check).
+- `400`: Referenced message has no fork-suggestion payload in its `metadata_json`.
+</details>
+
 
 ---
 
@@ -2750,4 +2786,40 @@ data: {"prompt_token_count": 10, "candidate_token_count": 50, "fork_suggestion":
 **Errors:**
 - `404`: Session, Offering, or Course not found.
 - `403`: Student is not registered for this course offering or registration is not approved.
+</details>
+
+<details>
+<summary><strong>POST /tutor/sessions/{sessionId}/fork</strong> — Fork a session at a fork-suggestion message</summary>
+
+**Auth**: Student (Owner, Registration Approved for Offering)
+
+**Path Parameters:** `sessionId`
+
+**Request Body:**
+```json
+{
+  "message_id": "uuid"
+}
+```
+The `message_id` references the `ChatMessage` carrying the C4 fork-suggestion payload in its `metadata_json`. The endpoint looks up the topic/reason from that payload; the client does not re-submit them.
+
+**Response:** `201 Created`
+```json
+{
+  "id": "uuid",
+  "offering_id": "uuid",
+  "title": "string | null",
+  "parent_session_id": "uuid",
+  "is_fork": true,
+  "message_count": 0,
+  "created_at": "datetime",
+  "updated_at": "datetime"
+}
+```
+The new child session is seeded with a primer built by `build_fork_primer()` (stored in `rolling_summary`); the student sends the first message themselves via the chat endpoint.
+
+**Errors:**
+- `404`: Parent session or referenced message not found (including when the session is not owned by the calling student).
+- `403`: Student is not registered for this course offering or registration is not approved (F3 authorization check).
+- `400`: Referenced message has no fork-suggestion payload in its `metadata_json`.
 </details>

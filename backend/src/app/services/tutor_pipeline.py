@@ -265,6 +265,7 @@ async def execute_chat_turn(
         metadata_json={
             "prompt_token_count": final_result.prompt_token_count,
             "candidate_token_count": final_result.candidate_token_count,
+            "fork_suggestion": final_result.fork_suggestion,
         } if final_result else None,
         created_at=now
     )
@@ -280,3 +281,61 @@ async def execute_chat_turn(
     await maintain_rolling_summary(session, student_msg, tutor_msg, db, wrapper)
     
     await db.flush()
+
+def build_fork_primer(
+    parent_session: ChatSession,
+    origin_message: ChatMessage,
+    fork_reason: str,
+) -> str:
+    """
+    Builds the seed context for a newly forked session. Short by design.
+    """
+    summary = parent_session.rolling_summary or "No summary available."
+    return f"""[Session Context Summary]
+{summary}
+
+[The message that prompted this fork]
+Student asked: {origin_message.content}
+
+[Why the tutor suggested exploring this separately]
+Fork reason: {fork_reason}
+
+The student has chosen to explore this topic in a new, focused thread."""
+
+async def create_fork_session(
+    parent_session: ChatSession,
+    origin_message_id: uuid.UUID,
+    fork_reason: str,
+    db: AsyncSession,
+) -> ChatSession:
+    """
+    Creates a new ChatSession seeded with a fork primer.
+    """
+    # 1. Fetch origin message
+    origin_message = await db.scalar(
+        select(ChatMessage)
+        .where(ChatMessage.id == origin_message_id)
+        .where(ChatMessage.session_id == parent_session.id)
+    )
+    if not origin_message:
+        raise ValueError("Origin message not found or does not belong to parent session")
+        
+    # 2. Build primer
+    primer = build_fork_primer(parent_session, origin_message, fork_reason)
+    
+    # 3. Create new session
+    new_session = ChatSession(
+        student_id=parent_session.student_id,
+        offering_id=parent_session.offering_id,
+        parent_session_id=parent_session.id,
+        fork_origin_message_id=origin_message.id,
+        fork_reason=fork_reason,
+        title=f"Fork of {parent_session.title or 'Session'}",
+        rolling_summary=primer,
+        message_count=0,
+        last_gemini_interaction_id=None
+    )
+    
+    db.add(new_session)
+    await db.flush()
+    return new_session

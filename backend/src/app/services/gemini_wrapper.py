@@ -55,6 +55,7 @@ class GeminiStreamResult:
     candidate_token_count: int | None
     status_code: int
     headers: dict[str, str]
+    fork_suggestion: dict | None = None
 
 
 # ------------------------------------------------------------------
@@ -149,6 +150,29 @@ class GeminiClientWrapper:
                     },
                     "required": ["course_id"]
                 }
+            },
+            {
+                "type": "function",
+                "name": "suggest_fork",
+                "description": (
+                    "Suggest exploring a tangential topic in a separate thread. "
+                    "Call this only if the student's question clearly diverges "
+                    "from the main conversation and would benefit from isolation."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "topic": {
+                            "type": "string",
+                            "description": "Concise name of the tangential topic."
+                        },
+                        "reason": {
+                            "type": "string",
+                            "description": "Why this would benefit from a separate thread."
+                        }
+                    },
+                    "required": ["topic", "reason"]
+                }
             }
         ]
         
@@ -210,6 +234,7 @@ class GeminiClientWrapper:
         interaction_id = None
         prompt_tokens = None
         candidate_tokens = None
+        fork_suggestion = None
 
         # 4. Execute API Call
         try:
@@ -221,10 +246,24 @@ class GeminiClientWrapper:
                 # step.delta — streamed text/tool chunks
                 if event_type == 'step.delta':
                     delta = getattr(event, 'delta', None)
-                    if delta is not None and getattr(delta, 'type', None) == 'text':
-                        text = getattr(delta, 'text', None)
-                        if text:
-                            yield GeminiStreamChunk(text=text)
+                    if delta is not None:
+                        delta_type = getattr(delta, 'type', None)
+                        if delta_type == 'text':
+                            text = getattr(delta, 'text', None)
+                            if text:
+                                yield GeminiStreamChunk(text=text)
+                        elif delta_type == 'function_call':
+                            function_call = getattr(delta, 'function_call', None)
+                            if function_call and getattr(function_call, 'name', None) == 'suggest_fork':
+                                args = getattr(function_call, 'args', None)
+                                if args:
+                                    if isinstance(args, dict):
+                                        fork_suggestion = args
+                                    else:
+                                        try:
+                                            fork_suggestion = dict(args)
+                                        except Exception:
+                                            pass
                 
                 # interaction.completed — final metadata (interaction_id + token counts)
                 elif event_type == 'interaction.completed':
@@ -270,7 +309,8 @@ class GeminiClientWrapper:
                 prompt_token_count=prompt_tokens,
                 candidate_token_count=candidate_tokens,
                 status_code=status_code,
-                headers=headers
+                headers=headers,
+                fork_suggestion=fork_suggestion
             )
 
     # ------------------------------------------------------------------
