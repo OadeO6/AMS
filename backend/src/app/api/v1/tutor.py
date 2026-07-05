@@ -207,7 +207,7 @@ async def chat_turn(
     )
     
     system_instruction = build_system_prompt(course, store)
-    file_search_store_name = store.store_name if store else None
+    file_search_store_name = store.gemini_store_name if store else None
     
     wrapper = GeminiClientWrapper(
         api_key=settings.GEMINI_API_KEY,
