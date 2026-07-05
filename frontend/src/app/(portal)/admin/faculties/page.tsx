@@ -19,7 +19,12 @@ export default function FacultiesPage() {
   const [faculties, setFaculties] = useState<Faculty[]>([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
   const [formData, setFormData] = useState({ name: "", code: "" });
+
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [facultyToDelete, setFacultyToDelete] = useState<{ id: string, name: string } | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const fetchFaculties = async () => {
     try {
@@ -37,25 +42,32 @@ export default function FacultiesPage() {
     fetchFaculties();
   }, []);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.post("/admin/faculties", formData);
+      if (editId) {
+        await api.patch(`/admin/faculties/${editId}`, formData);
+      } else {
+        await api.post("/admin/faculties", formData);
+      }
       setOpen(false);
       setFormData({ name: "", code: "" });
+      setEditId(null);
       fetchFaculties();
     } catch (e) {
-      console.error("Failed to create faculty", e);
+      console.error(`Failed to ${editId ? "update" : "create"} faculty`, e);
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this faculty?")) return;
+  const handleConfirmDelete = async () => {
+    if (!facultyToDelete) return;
     try {
-      await api.delete(`/admin/faculties/${id}`);
+      await api.delete(`/admin/faculties/${facultyToDelete.id}`);
+      setDeleteOpen(false);
       fetchFaculties();
-    } catch (e) {
-      console.error("Failed to delete faculty", e);
+    } catch (e: any) {
+      setDeleteError(e.response?.data?.detail || "Failed to delete faculty.");
+      console.error(e);
     }
   };
 
@@ -67,7 +79,13 @@ export default function FacultiesPage() {
           <p className="text-slate-500 dark:text-slate-400">Manage all faculties within the university.</p>
         </div>
         
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={(val) => {
+          setOpen(val);
+          if (!val) {
+            setEditId(null);
+            setFormData({ name: "", code: "" });
+          }
+        }}>
           <DialogTrigger asChild>
             <MagneticButton intensity={10} className="px-6 py-2.5 text-sm gap-2 flex items-center">
               <Plus weight="bold" /> Add Faculty
@@ -75,10 +93,10 @@ export default function FacultiesPage() {
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Add New Faculty</DialogTitle>
-              <DialogDescription>Create a new faculty to group departments.</DialogDescription>
+              <DialogTitle>{editId ? "Edit Faculty" : "Add New Faculty"}</DialogTitle>
+              <DialogDescription>{editId ? "Update the details of this faculty." : "Create a new faculty to group departments."}</DialogDescription>
             </DialogHeader>
-            <form onSubmit={handleCreate} className="space-y-4 py-4">
+            <form onSubmit={handleSubmit} className="space-y-4 py-4">
               <div className="space-y-2">
                 <Label htmlFor="name">Faculty Name</Label>
                 <Input 
@@ -100,9 +118,40 @@ export default function FacultiesPage() {
                 />
               </div>
               <DialogFooter className="mt-6">
-                <MagneticButton intensity={0} type="submit" className="w-full">Save Faculty</MagneticButton>
+                <MagneticButton intensity={0} type="submit" className="w-full">
+                  {editId ? "Update Faculty" : "Save Faculty"}
+                </MagneticButton>
               </DialogFooter>
             </form>
+          </DialogContent>
+        </Dialog>
+
+        {/* Delete Confirmation Dialog */}
+        <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+          <DialogContent className="sm:max-w-[425px] rounded-3xl border-slate-200/50 dark:border-slate-800/50 bg-white/80 dark:bg-slate-950/80 backdrop-blur-xl">
+            <DialogHeader>
+              <DialogTitle className="text-xl font-display font-bold text-red-600 dark:text-red-500">
+                Delete Faculty
+              </DialogTitle>
+              <DialogDescription className="text-slate-600 dark:text-slate-400">
+                Are you sure you want to delete {facultyToDelete?.name}? This action cannot be undone.
+              </DialogDescription>
+            </DialogHeader>
+            {deleteError && (
+              <div className="bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 p-3 rounded-xl text-sm mt-2">
+                {deleteError}
+              </div>
+            )}
+            <DialogFooter className="mt-6">
+              <div className="flex gap-3 w-full">
+                <MagneticButton intensity={0} type="button" onClick={() => setDeleteOpen(false)} className="w-full bg-slate-200 hover:bg-slate-300 text-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200">
+                  Cancel
+                </MagneticButton>
+                <MagneticButton intensity={0} type="button" onClick={handleConfirmDelete} className="w-full bg-red-500 hover:bg-red-600 text-white">
+                  Delete
+                </MagneticButton>
+              </div>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
       </div>
@@ -128,10 +177,26 @@ export default function FacultiesPage() {
                   <TableCell>{f.name}</TableCell>
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-2">
-                      <button className="p-2 text-slate-400 hover:text-lasu-blue transition-colors rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
+                      <button 
+                        onClick={() => {
+                          setEditId(f.id);
+                          setFormData({ name: f.name, code: f.code });
+                          setOpen(true);
+                        }}
+                        className="p-2 text-slate-400 hover:text-lasu-blue transition-colors rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                        title="Edit Faculty"
+                      >
                         <PencilSimple size={18} />
                       </button>
-                      <button onClick={() => handleDelete(f.id)} className="p-2 text-slate-400 hover:text-red-500 transition-colors rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20">
+                      <button 
+                        onClick={() => {
+                          setFacultyToDelete({ id: f.id, name: f.name });
+                          setDeleteError(null);
+                          setDeleteOpen(true);
+                        }} 
+                        className="p-2 text-slate-400 hover:text-red-500 transition-colors rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20"
+                        title="Delete Faculty"
+                      >
                         <Trash size={18} />
                       </button>
                     </div>

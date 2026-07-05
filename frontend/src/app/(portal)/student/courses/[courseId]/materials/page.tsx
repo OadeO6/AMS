@@ -2,7 +2,7 @@
 import React, { useEffect, useState, use } from "react";
 import { api } from "@/lib/api";
 import { SpatialCard } from "@/components/ui/spatial-card";
-import { FilePdf, FileText, PresentationChart, Link as LinkIcon, DownloadSimple, BookOpen, CircleNotch } from "@phosphor-icons/react/dist/ssr";
+import { FilePdf, FileText, PresentationChart, Link as LinkIcon, DownloadSimple, BookOpen, CircleNotch, Sparkle } from "@phosphor-icons/react/dist/ssr";
 
 export default function CourseMaterialsPage({ params }: { params: Promise<{ courseId: string }> }) {
   const { courseId } = use(params);
@@ -89,6 +89,20 @@ export default function CourseMaterialsPage({ params }: { params: Promise<{ cour
               <div>
                 <h3 className="font-bold text-lasu-navy dark:text-white line-clamp-1">{m.title}</h3>
                 <p className="text-xs text-slate-500 mt-1">Uploaded {new Date(m.created_at).toLocaleDateString()}</p>
+              </div>
+              <div className="mt-2 pt-4 border-t border-slate-100 dark:border-slate-800/50">
+                <button 
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const event = new CustomEvent("open-ai-tutor", {
+                      detail: { context: { type: "material", id: m.id, name: m.title } }
+                    });
+                    window.dispatchEvent(event);
+                  }}
+                  className="w-full py-2 bg-lasu-blue/10 hover:bg-lasu-blue/20 text-lasu-blue rounded-xl flex items-center justify-center gap-2 text-sm font-semibold transition-colors"
+                >
+                  <Sparkle size={16} weight="fill" /> Ask Maven
+                </button>
               </div>
             </SpatialCard>
           ))}

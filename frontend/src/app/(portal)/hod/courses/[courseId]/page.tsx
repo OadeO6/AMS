@@ -21,6 +21,7 @@ export default function CourseDetailsPage(props: PageProps) {
   const [course, setCourse] = useState<any>(null);
   const [offerings, setOfferings] = useState<any[]>([]);
   const [lecturers, setLecturers] = useState<any[]>([]);
+  const [semesters, setSemesters] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [offeringOpen, setOfferingOpen] = useState(false);
@@ -33,14 +34,23 @@ export default function CourseDetailsPage(props: PageProps) {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [courseRes, offeringsRes, lecturersRes] = await Promise.all([
+      const [courseRes, offeringsRes, lecturersRes, sessionsRes] = await Promise.all([
         api.get(`/hod/courses/${courseId}`),
         api.get(`/hod/courses/${courseId}/offerings`).catch(() => ({ data: [] })),
-        api.get(`/hod/lecturers`).catch(() => ({ data: [] }))
+        api.get(`/hod/lecturers`).catch(() => ({ data: [] })),
+        api.get(`/academic-sessions`).catch(() => ({ data: { sessions: [] } }))
       ]);
       setCourse(courseRes.data.course || courseRes.data);
       setOfferings(offeringsRes.data.offerings || offeringsRes.data || []);
-      setLecturers(lecturersRes.data.lecturers || lecturersRes.data || []);
+      setLecturers(lecturersRes.data.users || lecturersRes.data || []);
+      
+      const allSemesters = sessionsRes.data.sessions?.flatMap((session: any) => 
+        session.semesters.map((sem: any) => ({
+          ...sem,
+          sessionName: session.name
+        }))
+      ) || [];
+      setSemesters(allSemesters);
     } catch (e) {
       console.error(e);
     } finally {
@@ -114,7 +124,7 @@ export default function CourseDetailsPage(props: PageProps) {
           <h1 className="text-3xl font-display font-bold text-lasu-navy dark:text-white flex items-center gap-3">
             {course.code} <span className="text-xl font-normal text-slate-400">|</span> {course.title}
           </h1>
-          <p className="text-slate-500 dark:text-slate-400 mt-1">Level {course.level} Course Definition</p>
+          <p className="text-slate-500 dark:text-slate-400 mt-1">{course.units} Units Course Definition</p>
         </div>
       </div>
 
@@ -137,14 +147,21 @@ export default function CourseDetailsPage(props: PageProps) {
             </DialogHeader>
             <form onSubmit={handleCreateOffering} className="space-y-4 py-4">
               <div className="space-y-2">
-                <Label htmlFor="semester">Semester ID</Label>
-                <Input 
-                  id="semester" 
-                  value={semesterId} 
-                  onChange={e => setSemesterId(e.target.value)} 
-                  placeholder="e.g. SEM-2024-1" 
-                  required 
-                />
+                <Label htmlFor="semester">Select Semester</Label>
+                <select
+                  id="semester"
+                  value={semesterId}
+                  onChange={e => setSemesterId(e.target.value)}
+                  className="flex h-11 w-full rounded-xl border border-slate-200/50 dark:border-slate-800/50 bg-white/40 dark:bg-black/40 px-3 text-sm backdrop-blur-sm transition-all focus:outline-none focus:ring-2 focus:ring-lasu-blue/30 focus:border-lasu-blue text-slate-700 dark:text-slate-300"
+                  required
+                >
+                  <option value="" disabled>Choose a semester...</option>
+                  {semesters.map(s => (
+                    <option key={s.id} value={s.id} className="text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900">
+                      {s.sessionName} - {s.name}
+                    </option>
+                  ))}
+                </select>
               </div>
               <DialogFooter className="mt-6">
                 <MagneticButton intensity={0} type="submit" className="w-full">Open Course</MagneticButton>
@@ -165,7 +182,11 @@ export default function CourseDetailsPage(props: PageProps) {
               <div className="flex justify-between items-start border-b border-slate-100 dark:border-slate-800/50 pb-4">
                 <div>
                   <h3 className="font-bold text-lg text-lasu-navy dark:text-white">
-                    {offering.semester || offering.academic_session || "Current Session"}
+                    {semesters.find(s => s.id === offering.semester_id)
+                      ? `${semesters.find(s => s.id === offering.semester_id).sessionName} - ${semesters.find(s => s.id === offering.semester_id).name}`
+                      : offering.semester?.name 
+                        ? `${offering.semester.academic_session || ''} - ${offering.semester.name}`
+                        : "Semester ID: " + offering.semester_id}
                   </h3>
                   <div className="mt-1 flex items-center gap-2">
                     {offering.is_active ? (
@@ -205,16 +226,20 @@ export default function CourseDetailsPage(props: PageProps) {
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                    {offering.lecturers.map((l: any) => (
-                      <div key={l.id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
-                        <div className="flex flex-col">
-                          <span className="font-medium text-sm text-lasu-navy dark:text-white">{l.first_name} {l.last_name}</span>
+                    {offering.lecturers.map((lecturerId: string) => {
+                      const l = lecturers.find(lec => lec.id === lecturerId);
+                      if (!l) return null;
+                      return (
+                        <div key={l.id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
+                          <div className="flex flex-col">
+                            <span className="font-medium text-sm text-lasu-navy dark:text-white">{l.first_name} {l.last_name}</span>
+                          </div>
+                          <button onClick={() => handleDeleteAssign(offering.id, l.id)} className="text-red-400 hover:text-red-600 p-1 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors" title="Remove Lecturer">
+                            <Trash size={16} />
+                          </button>
                         </div>
-                        <button onClick={() => handleDeleteAssign(offering.id, l.id)} className="text-red-400 hover:text-red-600 p-1 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors" title="Remove Lecturer">
-                          <Trash size={16} />
-                        </button>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -242,7 +267,7 @@ export default function CourseDetailsPage(props: PageProps) {
               >
                 <option value="" disabled>Choose a lecturer...</option>
                 {lecturers.map(l => (
-                  <option key={l.id} value={l.id} className="text-slate-900 bg-white dark:bg-slate-900">
+                  <option key={l.id} value={l.id} className="text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900">
                     {l.first_name} {l.last_name}
                   </option>
                 ))}

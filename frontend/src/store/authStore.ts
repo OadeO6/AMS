@@ -22,6 +22,7 @@ interface AuthState {
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   fetchProfile: () => Promise<void>;
+  setActiveRole: (role: string) => void;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -72,5 +73,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ user: null, isAuthenticated: false, isLoading: false });
       throw error;
     }
+  },
+
+  setActiveRole: (role: string) => {
+    set((state) => ({
+      user: state.user ? { ...state.user, role } : null
+    }));
   },
 }));

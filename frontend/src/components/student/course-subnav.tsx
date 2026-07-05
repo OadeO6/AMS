@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { House, BookOpen, ListChecks, CheckCircle, Robot } from "@phosphor-icons/react/dist/ssr";
+import { House, BookOpen, ListChecks, CheckCircle } from "@phosphor-icons/react/dist/ssr";
 
 export function CourseSubnav({ courseId }: { courseId: string }) {
   const pathname = usePathname();
@@ -12,7 +12,6 @@ export function CourseSubnav({ courseId }: { courseId: string }) {
     { name: "Materials", href: `/student/courses/${courseId}/materials`, icon: BookOpen },
     { name: "Tasks", href: `/student/courses/${courseId}/tasks`, icon: ListChecks },
     { name: "Grades", href: `/student/courses/${courseId}/grades`, icon: CheckCircle },
-    { name: "AI Tutor", href: `/student/courses/${courseId}/ai-tutor`, icon: Robot },
   ];
 
   return (

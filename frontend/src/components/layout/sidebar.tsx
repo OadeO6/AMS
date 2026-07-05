@@ -1,11 +1,12 @@
 "use client";
 import React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { 
   CaretDoubleLeft, 
   CaretDoubleRight, 
+  ArrowsLeftRight,
   House, 
   Users, 
   Books, 
@@ -27,7 +28,8 @@ interface SidebarProps {
 
 export function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
   const pathname = usePathname();
-  const { user, logout } = useAuthStore();
+  const router = useRouter();
+  const { user, logout, setActiveRole } = useAuthStore();
 
   // Admin Links
   const adminMenuItems = [
@@ -60,7 +62,7 @@ export function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
 
   const bottomItems = [
     { name: "Profile", href: "/profile", icon: UserCircle },
-    { name: "Settings", href: "#", icon: GearSix },
+    { name: "Settings", href: "/settings", icon: GearSix },
   ];
 
   return (
@@ -126,6 +128,39 @@ export function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
 
       {/* Bottom Menu */}
       <div className="p-4 border-t border-slate-100 dark:border-slate-800/50 flex flex-col gap-2">
+        {user?.roles && user.roles.length > 1 && (
+          <div className="mb-2">
+            {!isCollapsed ? (
+              <select 
+                value={user.role} 
+                onChange={(e) => {
+                  const newRole = e.target.value;
+                  setActiveRole(newRole);
+                  router.push(`/${newRole}`);
+                }}
+                className="w-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl px-3 py-2.5 text-sm font-semibold outline-none border border-slate-200 dark:border-slate-700 cursor-pointer"
+              >
+                {user.roles.map(r => {
+                  const formatRole = (role: string) => role.toLowerCase() === "hod" ? "HOD" : role.charAt(0).toUpperCase() + role.slice(1);
+                  return (
+                    <option key={r} value={r} className="bg-white dark:bg-slate-900">
+                      {formatRole(r)} Portal
+                    </option>
+                  );
+                })}
+              </select>
+            ) : (
+              <div 
+                className="flex items-center justify-center w-full bg-slate-100 dark:bg-slate-800 text-lasu-blue rounded-xl py-3 cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                title="You have multiple roles. Expand sidebar to switch."
+                onClick={() => setIsCollapsed(false)}
+              >
+                <ArrowsLeftRight size={20} weight="bold" />
+              </div>
+            )}
+          </div>
+        )}
+
         {bottomItems.map((item, index) => (
           <Link
             key={index}
