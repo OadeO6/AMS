@@ -36,3 +36,5 @@ One entry per meaningful change — no prose, just facts.
 | 2026-04-16 | `ENDPOINTS_DETAIL.md`, `DOC_HISTORY.md` | Phase 1 — Populated Auth section with full specs for all 11 auth endpoints (register/student, register/lecturer, login, logout, refresh, forgot-password, reset-password, GET/PATCH /me, PATCH /me/student, /me/lecturer, /me/password) |
 | 2026-04-16 | `ARCHITECTURE.md`, `DOC_HISTORY.md` | Comprehensive update to architecture: stack versions, refined structure, and key design decisions |
 | 2026-04-16 | `ARCHITECTURE.md`, `ENDPOINTS.md`, `ENDPOINTS_DETAIL.md`, `DOC_HISTORY.md` | Restructured docs: separated About from instructions, added sync requirements, created detailed endpoint spec file and this history log |
+
+- **[2026-07-04]** Added `AI Tutor` section in `ENDPOINTS.md` and `ENDPOINTS_DETAIL.md` covering Session CRUD and Chat Turn endpoints (Epic F1 & F2).

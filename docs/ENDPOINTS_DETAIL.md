@@ -2490,3 +2490,264 @@ Note: Deleting a task will also permanently delete all associated student submis
 }
 ```
 </details>
+
+---
+
+## AI Tutor
+
+<details>
+<summary><strong>POST /tutor/sessions</strong> — Create a new chat session</summary>
+
+**Auth**: Student (Registration Approved for Offering)
+
+**Request Body:**
+```json
+{
+  "offering_id": "uuid",
+  "title": "string (optional)"
+}
+```
+
+**Response:** 
+```json
+{
+  "id": "uuid",
+  "offering_id": "uuid",
+  "title": "string | null",
+  "parent_session_id": "uuid | null",
+  "is_fork": false,
+  "message_count": 0,
+  "created_at": "datetime",
+  "updated_at": "datetime"
+}
+```
+
+**Errors:**
+- `403`: Student is not registered for this course offering or registration is not approved.
+</details>
+
+<details>
+<summary><strong>GET /tutor/sessions</strong> — List chat sessions</summary>
+
+**Auth**: Student
+
+**Query Params:**
+- `offering_id` (uuid, optional)
+
+**Response:**
+```json
+[
+  {
+    "id": "uuid",
+    "offering_id": "uuid",
+    "title": "string | null",
+    "parent_session_id": "uuid | null",
+    "is_fork": false,
+    "message_count": 0,
+    "created_at": "datetime",
+    "updated_at": "datetime"
+  }
+]
+```
+</details>
+
+<details>
+<summary><strong>GET /tutor/sessions/{sessionId}</strong> — Get a specific session</summary>
+
+**Auth**: Student (Owner, Registration Approved for Offering)
+
+**Path Parameters:** `sessionId`
+
+**Response:**
+```json
+{
+  "id": "uuid",
+  "offering_id": "uuid",
+  "title": "string | null",
+  "parent_session_id": "uuid | null",
+  "is_fork": false,
+  "message_count": 0,
+  "created_at": "datetime",
+  "updated_at": "datetime"
+}
+```
+
+**Errors:**
+- `404`: Session not found.
+- `403`: Student is not registered for this course offering or registration is not approved.
+</details>
+
+<details>
+<summary><strong>DELETE /tutor/sessions/{sessionId}</strong> — Delete a session</summary>
+
+**Auth**: Student (Owner, Registration Approved for Offering)
+
+**Path Parameters:** `sessionId`
+
+**Response:** 
+
+**Errors:**
+- `404`: Session not found.
+- `403`: Student is not registered for this course offering or registration is not approved.
+</details>
+
+<details>
+<summary><strong>POST /tutor/sessions/{sessionId}/chat</strong> — Chat turn endpoint with SSE streaming</summary>
+
+**Auth**: Student (Owner, Registration Approved for Offering)
+
+**Path Parameters:** `sessionId`
+
+**Request Body:**
+```json
+{
+  "student_message": "string"
+}
+```
+
+**Response:** 
+Streams SSE events:
+```text
+data: chunk text
+
+data: another chunk
+
+event: metadata
+data: {"prompt_token_count": 10, "candidate_token_count": 50, "fork_suggestion": ...}
+```
+
+**Errors:**
+- `404`: Session, Offering, or Course not found.
+- `403`: Student is not registered for this course offering or registration is not approved.
+</details>
+
+
+---
+
+## AI Tutor
+
+<details>
+<summary><strong>POST /tutor/sessions</strong> — Create a new chat session</summary>
+
+**Auth**: Student (Registration Approved for Offering)
+
+**Request Body:**
+```json
+{
+  "offering_id": "uuid",
+  "title": "string (optional)"
+}
+```
+
+**Response:** `201 Created`
+```json
+{
+  "id": "uuid",
+  "offering_id": "uuid",
+  "title": "string | null",
+  "parent_session_id": "uuid | null",
+  "is_fork": false,
+  "message_count": 0,
+  "created_at": "datetime",
+  "updated_at": "datetime"
+}
+```
+
+**Errors:**
+- `403`: Student is not registered for this course offering or registration is not approved.
+</details>
+
+<details>
+<summary><strong>GET /tutor/sessions</strong> — List chat sessions</summary>
+
+**Auth**: Student
+
+**Query Params:**
+- `offering_id` (uuid, optional)
+
+**Response:**
+```json
+[
+  {
+    "id": "uuid",
+    "offering_id": "uuid",
+    "title": "string | null",
+    "parent_session_id": "uuid | null",
+    "is_fork": false,
+    "message_count": 0,
+    "created_at": "datetime",
+    "updated_at": "datetime"
+  }
+]
+```
+</details>
+
+<details>
+<summary><strong>GET /tutor/sessions/{sessionId}</strong> — Get a specific session</summary>
+
+**Auth**: Student (Owner, Registration Approved for Offering)
+
+**Path Parameters:** `sessionId`
+
+**Response:**
+```json
+{
+  "id": "uuid",
+  "offering_id": "uuid",
+  "title": "string | null",
+  "parent_session_id": "uuid | null",
+  "is_fork": false,
+  "message_count": 0,
+  "created_at": "datetime",
+  "updated_at": "datetime"
+}
+```
+
+**Errors:**
+- `404`: Session not found.
+- `403`: Student is not registered for this course offering or registration is not approved.
+</details>
+
+<details>
+<summary><strong>DELETE /tutor/sessions/{sessionId}</strong> — Delete a session</summary>
+
+**Auth**: Student (Owner, Registration Approved for Offering)
+
+**Path Parameters:** `sessionId`
+
+**Response:** `204 No Content`
+
+**Errors:**
+- `404`: Session not found.
+- `403`: Student is not registered for this course offering or registration is not approved.
+</details>
+
+<details>
+<summary><strong>POST /tutor/sessions/{sessionId}/chat</strong> — Chat turn endpoint with SSE streaming</summary>
+
+**Auth**: Student (Owner, Registration Approved for Offering)
+
+**Path Parameters:** `sessionId`
+
+**Request Body:**
+```json
+{
+  "student_message": "string"
+}
+```
+
+**Response:** `200 OK (text/event-stream)`
+Streams SSE events:
+```text
+data: chunk text
+
+data: another chunk
+
+event: metadata
+data: {"prompt_token_count": 10, "candidate_token_count": 50, "fork_suggestion": ...}
+```
+
+**Errors:**
+- `404`: Session, Offering, or Course not found.
+- `403`: Student is not registered for this course offering or registration is not approved.
+</details>

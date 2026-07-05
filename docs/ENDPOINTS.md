@@ -249,3 +249,16 @@
 [x] GET    /faculties/:facultyId/departments
 ```
 → See: [`ENDPOINTS_DETAIL.md` — Shared](./ENDPOINTS_DETAIL.md#shared)
+
+---
+
+## AI Tutor
+
+```
+[x] POST   /tutor/sessions
+[x] GET    /tutor/sessions                        ?offering_id
+[x] GET    /tutor/sessions/:sessionId
+[x] DELETE /tutor/sessions/:sessionId
+[x] POST   /tutor/sessions/:sessionId/chat
+```
+→ See: [`ENDPOINTS_DETAIL.md` — AI Tutor](./ENDPOINTS_DETAIL.md#ai-tutor)
