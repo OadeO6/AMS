@@ -83,6 +83,36 @@
 - **Acceptance criteria:** Given a mocked `google-genai` client, wrapper correctly builds requests for all three `TurnContext` variants and correctly propagates streamed chunks + final interaction metadata.
 - **Dependencies:** A1 (needs model types to reference), A2.
 
+### B1-FIX. Fix authentication in `GeminiClientWrapper` (bug found during D4 verification)
+- **Status:** Discovered during Batch D4/D6 verification. Blocks D4 from being re-run until fixed.
+- **Spec ref:** §3 (B1's own ticket above), §8 (Gemini API key handling)
+- **Description:** `GeminiClientWrapper` currently injects a custom `Authorization: Bearer <API_KEY>` header via `http_options` on outbound calls (including `files.upload`). The Gemini API rejects this with `401 UNAUTHENTICATED` — the File Search/Files API authenticates via the API key passed to `genai.Client(api_key=...)` at client construction, not a manually-set bearer header. Uploaded files and File Search stores are associated with the API key's project through the SDK's own auth handling; a hand-rolled header bypasses and conflicts with that.
+- **Tasks:**
+  - Remove the manual `Authorization: Bearer` header injection from `http_options`.
+  - Confirm the `google-genai` client is constructed once with `api_key=settings.GEMINI_API_KEY` and reused, rather than having auth re-specified per-call.
+  - Re-check every call site in `GeminiClientWrapper` (chat turns, streaming, any Files API / File Search calls it makes) for the same pattern — this may not be isolated to one call site.
+- **Acceptance criteria:**
+  - A real (not mocked) call to `files.upload` against the live Gemini project succeeds without a 401.
+  - No call site in `GeminiClientWrapper` sets a custom `Authorization` header.
+  - B1's original acceptance criteria (mocked-client request construction tests) still pass unmodified.
+- **Dependencies:** B1 (fixes it in place — this is a patch, not new functionality).
+
+### B1-FIX-2. Investigate and fix `tools` parameter validation error in `generate_chat_turn` (bug found during D4 re-run)
+- **Status:** Discovered during the D4 re-run. **Priority: higher than a typical deferred bug** — this doesn't just affect ingestion verification, it means `GeminiClientWrapper`'s actual chat-turn path (the one every real conversation will use) currently fails whenever tools are attached, which per spec §2/§5.4 is *every* chat turn (File Search + `get_course_outline` are both attached on every call). The D4 re-run only produced results by routing around this method entirely — the production path itself is unverified and likely broken.
+- **Spec ref:** §3, §5.4 (tool attachment on every chat-turn request)
+- **Description:** During D4 re-run verification, calling `generate_chat_turn` with tools attached threw a Pydantic validation error (`Value error, Tool: expected object with 'type' field`). The previous execution log attributed this to an SDK defect, but **this attribution is not confirmed and should not be assumed** — current Gemini documentation shows the correct tool shape as a plain dict with an explicit `"type"` key (e.g. `{"type": "file_search", "file_search_store_names": [...]}` or `{"type": "function", ...}` for function tools). The error message's wording ("expected object with 'type' field") is consistent with our own code constructing a tool object that's missing that field — this needs to be diagnosed against our actual code before concluding it's unfixable upstream.
+- **Tasks:**
+  - Inspect exactly how `GeminiClientWrapper` constructs the `tools` list passed to `interactions.create` for chat turns (both the File Search tool attachment and the `get_course_outline` function tool registration from B1/D5).
+  - Compare the constructed shape against current SDK/API documentation's expected tool dict shape.
+  - If the bug is in our construction: fix it directly.
+  - If, after genuine comparison, the bug appears to be a real SDK-side defect: document the specific mismatch with a minimal reproduction, check for an open issue in the `googleapis/python-genai` GitHub repo, and only then treat it as externally blocked — do not conclude this without doing the comparison first.
+  - Do not ship the workaround from the D4 re-run (bypassing `generate_chat_turn` for raw `models.generate_content`) as a permanent fix — it uses a different underlying call than the rest of the architecture assumes (Interactions API `previous_interaction_id` state handling from §4.2 doesn't apply to `models.generate_content` the same way), so this would quietly break the state-resolution logic Epic C was built around.
+- **Acceptance criteria:**
+  - A real (not mocked) `generate_chat_turn` call with both the File Search tool and `get_course_outline` attached succeeds end-to-end against the live Gemini project, using the actual `interactions.create` / Interactions API path (not a `models.generate_content` substitute).
+  - A clear root-cause statement in the log: whether this was our bug or a genuine upstream defect, with evidence either way.
+  - If genuinely upstream, note it in this ticket for the record, but confirm no other part of the current codebase relies on the broken workaround.
+- **Dependencies:** B1, B1-FIX.
+
 ### B2. `GeminiRateLimiter`
 - **Spec ref:** §6 (Rate Limits, Quotas & Error Handling)
 - **Description:** Implement `acquire()` and `report_result()` per the spec skeleton. Adaptive backoff driven by real 429s/headers, not fixed RPM. Fair round-robin queuing across sessions.
@@ -160,12 +190,39 @@
 - **Acceptance criteria:** Updating a previously-indexed material results in the old Gemini document being deleted and a new one indexed; `MaterialIndexStatus` reflects the new `gemini_document_name` and `last_indexed_at`.
 - **Dependencies:** D2.
 
+### D2-FIX. Fix File Search import call in ingestion worker (bug found during D4 verification)
+- **Status:** Discovered during Batch D4/D6 verification. Blocks D4 from being re-run until fixed. Depends on B1-FIX also being resolved first (D4 hit the auth error before this bug was even reachable — this one only surfaces once uploads succeed).
+- **Spec ref:** §5.1 (D2's own ticket above)
+- **Description:** The ingestion worker currently calls `self.client.aio.file_search_stores.documents.create(...)`, which does not exist on the current `google-genai` SDK (`AttributeError: 'AsyncDocuments' object has no attribute 'create'`). The correct current SDK call is `file_search_stores.import_file(file_search_store_name=..., file_name=...)`, which returns a long-running operation to be polled until `operation.done`. There is also a combined `upload_to_file_search_store(file=..., file_search_store_name=...)` call that performs upload + import in a single step — worth evaluating as a simplification of D2's current two-step upload-then-import flow, but not required; a straight fix to the two-step flow is acceptable.
+- **Tasks:**
+  - Replace the `documents.create` call with `import_file` (or `upload_to_file_search_store` if the worker is restructured to a single-step flow — implementer's choice, document which was chosen and why).
+  - Add polling for the returned operation until `operation.done` before marking `MaterialIndexStatus.status="indexed"`.
+  - Confirm the async (`.aio`) variants of whichever method is chosen are used, consistent with the rest of the async codebase.
+- **Acceptance criteria:**
+  - A real (not mocked) material successfully imports into a live File Search store end-to-end, with `MaterialIndexStatus` correctly reflecting `indexed` only after the operation actually completes (not immediately on call return).
+  - D2's original acceptance criteria still pass unmodified.
+- **Dependencies:** D2, B1-FIX (must be fixed first or this can't be verified against a live store).
+
 ### D4. Format compatibility smoke tests
 - **Spec ref:** §5.2, §9 (Phase 1 exit criteria)
+- **Status:** COMPLETE (see execution logs `batchD4D6_execution_log.md` and `batchD4_rerun_execution_log.md`). Results: PDF and scanned/OCR PDF both PASS with correct retrieval. DOCX/PPTX/XLSX all FAIL with a `500 INTERNAL` error, confirmed via external forum reports to be a currently-active bug on Google's side (File Search's `upload_to_file_search_store` endpoint), not a bug in this codebase — see D7 below for the accepted resolution path.
 - **Description:** Manually verify (not just unit-test) one real file of each format against a live File Search store: PDF, TXT/MD (expected safe), one real DOCX, one real PPTX, one real XLSX, and one scanned/image-only PDF. Confirm OCR actually occurs for the scanned case.
-- **Tasks:** Produce a short written result per format (works / partial / broken) and file follow-up tickets for anything that doesn't work as documented.
-- **Acceptance criteria:** A results table exists (can live in this ticket or a linked doc) confirming pass/fail per format. **This ticket blocks pilot launch (§9 Phase 1) if DOCX/PPTX/XLSX or OCR fail.**
-- **Dependencies:** D1, D2.
+- **Decision:** Office format (DOCX/PPTX/XLSX) support is **accepted as a known limitation for pilot launch**. Pilot proceeds with PDF, TXT/MD, and scanned-image (OCR) support only. Lecturers onboarding pilot courses should be asked to export Office-format materials to PDF in the interim. A proper fix (D7) is deferred, not blocking.
+- **Acceptance criteria:** Met — results table exists in both execution logs; the Office-format gap is a documented, accepted limitation rather than an open blocker.
+- **Dependencies:** D1, D2, B1-FIX, D2-FIX.
+
+### D7. Office-format text-extraction preprocessing fallback (deferred)
+- **Status:** DEFERRED. Not required for pilot launch — accepted limitation per D4. Revisit before general availability, or sooner if a pilot lecturer needs Office-format materials indexed before Google fixes the underlying bug.
+- **Spec ref:** New — not in original spec v1.2, added in response to D4's findings. Extends §5.1/§5.2's ingestion pipeline.
+- **Description:** Google's File Search `upload_to_file_search_store` currently fails on DOCX/PPTX/XLSX with a server-side `500 INTERNAL` error (confirmed external bug, not ours — see D4). Rather than depending on Google fixing this, extract text ourselves before ingestion: for DOCX/PPTX/XLSX materials specifically, run a local extraction step (e.g. `python-docx`, `python-pptx`, `openpyxl`) to pull plain text/structured content, then feed that extracted text to Gemini as a `.txt`/`.md` upload instead of the original binary file. PDF, TXT/MD, and scanned images are unaffected and continue through the existing D2 path unchanged.
+- **Tasks (when picked up):**
+  - Add a format-detection branch in the ingestion worker: DOCX/PPTX/XLSX route through local extraction first; everything else routes through the existing D2 path unchanged.
+  - Choose extraction libraries per format and handle their own failure modes (corrupt files, password-protected files, unusual structure) without crashing the worker.
+  - Decide how extracted content is presented to Gemini — e.g. preserving slide/sheet/heading structure as lightweight markdown rather than a flat text dump, so retrieval quality isn't degraded relative to native ingestion.
+  - Re-run a scoped version of D4 against the new path once built.
+  - Periodically re-check whether Google has fixed the native path — if so, this preprocessing step could potentially be retired, but isn't required to be.
+- **Acceptance criteria:** DOCX/PPTX/XLSX materials index successfully via the local-extraction path and are retrievable via File Search with reasonable content fidelity, verified against the same style of real-file test used in D4.
+- **Dependencies:** D2, D2-FIX. Not blocking anything else — can be picked up whenever prioritized.
 
 ### D5. `get_course_outline` function tool
 - **Spec ref:** §5.4
@@ -175,8 +232,10 @@
 
 ### D6. Verify File Search store limit in AI Studio
 - **Spec ref:** §5.3 (Implementation note)
+- **Status:** COMPLETE (see execution log `batchD4D6_execution_log.md`). Finding recorded below — no follow-up ticket needed unless/until it becomes a practical constraint.
 - **Description:** Before onboarding more than a couple of course offerings, confirm the real per-project store limit for the active Gemini project (the spec explicitly flags secondary sources as possibly describing pagination defaults, not a real cap).
-- **Acceptance criteria:** A confirmed number (or confirmation of "no hard limit found") is documented. If a tight limit exists, file a follow-up ticket to switch to the shared-store + metadata-filter fallback described in §5.3 before it becomes a blocker.
+- **Finding:** There is no hard limit on the *number* of File Search stores. The real constraint is storage capacity — Free tier: 1GB total File Search storage per project; Tier 1 (paid): 10GB. Individual files are capped at 2GB. There is also a 60 `CreateFileSearchStore` requests/minute rate limit on the create endpoint itself (irrelevant to steady-state operation, only matters for bulk/backfill provisioning). This means spec §5.3's one-store-per-`CourseOffering` decision is viable in terms of store *count*, but the free tier's 1GB total cap means the number of offerings with materials indexed simultaneously is the real ceiling worth watching, not store count. Revisit if the pilot approaches that ceiling — the shared-store + metadata-filter fallback in §5.3 remains the documented escape hatch if so.
+- **Acceptance criteria:** ~~A confirmed number...~~ Met — see Finding above.
 - **Dependencies:** D1.
 
 ---
@@ -247,28 +306,26 @@
 
 ---
 
-## Dependency Overview (high level)
+## Suggested Execution Batches
 
-```
-0.1 → 0.2 (human sign-off) → 0.3
-                 ↓
-        A1, A2  →  B1, B2  →  B3
-                 ↓
-        C1 → C2 → C3 → C4 → C5
-                 ↓
-   D1 → D2 → D3, D4, D5, D6   (parallel to C, after B)
-                 ↓
-        E1 (parallel, low-dependency)
-                 ↓
-   F3 → F1, F2 → F4
-                 ↓
-        G1, G2 → G3 → G4
-```
+Each batch below is sized to be one agent session's worth of work: small enough to review properly, but not so fragmented that tightly-coupled pieces get built and tested in isolation from each other. "Depends on" refers to prior batches, not individual tickets, once a batch is defined.
 
-**Notes for whoever's sequencing the board:**
-- Epic 0 is a hard gate on everything else. Nothing in A–G should start until 0.3 is done — in particular, don't let A1's migration get written or reviewed before the legacy tables are confirmed either dropped or explicitly kept.
-- 0.1 is safe to run immediately and requires no other work to be done first.
-- 0.2 is a human checkpoint, not agent work — build in the pause.
-- Epics C and D can be staffed in parallel once B is done — they don't block each other, only F does.
-- D4 (format smoke test) is a hard gate on pilot launch per the spec's own Phase 1 exit criteria — don't let it slip to the end.
-- D6 (store limit check) is cheap and should happen early, since it changes D1's design if the limit is tight.
+| Batch | Tickets | Why grouped this way |
+|---|---|---|
+| **0** | 0.1, 0.2, 0.3 | Already scoped as one pass — minor in total, and splitting inventory/plan/execution across sessions would just re-load context for no benefit. Hard gate before anything below starts. |
+| **1** | A1, A2 | Both foundational, both zero-dependency, both small. Models and settings are naturally reviewed together since A1's code references A2's config in a couple of places (e.g. default model string). |
+| **2** | B1, B2, B3 | B3 is thin wiring glue that only makes sense once B1 and B2 both exist — testing B1 without B2 wired in means testing against a fake rate limiter, and vice versa. Treated as one epic-sized batch rather than three, since none of the three is independently meaningful. |
+| **3** | C1, C2, C3 | The core turn pipeline: resolve context → maintain summary → persist turn. These three functions call each other directly per the spec; splitting them would mean shipping code with stub call sites. This is the largest justified batch — flag if it feels too big once B is done, and it can be split into C1+C2 / C3 instead. |
+| **4** | C4, C5 | Forking is a distinct, deferrable capability layered on top of the turn pipeline (batch 3), not required for basic chat to work. Kept separate so forking can slip a batch without blocking anything else. |
+| **5** | D1, D2, D3 | The ingestion pipeline: provision store → ingest → reindex-on-update. Same logic as batch 2 — D3's reindex path reuses D2's worker, so building them apart risks duplicated or inconsistent logic. |
+| **6** | D5, D6 | D5 (outline tool) and D6 (store limit check in AI Studio) are both small, independent, low-risk — good filler batch, not tightly coupled to each other but neither is worth its own solo session. |
+| **7** | D4 | Isolated deliberately. This is manual/QA verification work against real files and a live store, not code-writing — different mode of work from every other batch, and it's a hard gate on pilot launch, so it shouldn't get buried inside a coding batch where it might get rushed. |
+| **8** | E1 | Small and low-dependency, but touches prompt content that affects every future conversation — worth its own short, carefully-reviewed batch rather than tacking it onto something else. |
+| **9** | F3 | Authorization is a security-relevant gate that everything in F depends on. Isolated so it gets focused review before anything is built on top of it. |
+| **10** | F1, F2 | Session CRUD and the chat-turn endpoint are the two things a frontend actually needs to integrate against — natural to review as one API surface, now that F3 exists under them. |
+| **11** | F4 | Fork endpoint. Kept separate since it depends on both batch 4 (C5) and batch 9 (F3), and forking is still an optional/deferrable feature per batch 4's rationale. |
+| **12** | G1, G2 | Usage monitoring and load-testing the rate limiter are both verification-of-the-system-as-built tasks, naturally reviewed together. |
+| **13** | G3 | The full end-to-end pilot check. Deliberately solo — it's the "does the whole thing actually work" gate and deserves undivided attention rather than being the tail end of a coding batch. |
+| **14** | G4 | Deliberately last and deliberately solo — this is a forward-looking runbook, not something to draft until batch 13's real pilot learnings exist to inform it. |
+
+**General rule going forward:** a batch should never mix "write new code" with "make a destructive/irreversible change" (migrations that drop data, external resource deletion) unless, like Epic 0, the whole batch is explicitly built around a plan-then-approve-then-execute sequence. And no batch should span more than one epic except where the table above explicitly says so.
