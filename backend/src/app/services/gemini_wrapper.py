@@ -109,10 +109,10 @@ class GeminiClientWrapper:
     Handles TurnContext mapping, tool attachment, streaming, and rate limiter hooks.
     """
     def __init__(
-        self, 
-        api_key: str, 
-        model_id: str, 
-        rate_limiter: GeminiRateLimiterInterface | None = None
+        self,
+        api_key: str,
+        model_id: str,
+        rate_limiter: GeminiRateLimiterInterface,
     ):
         self.client = genai.Client(api_key=api_key)
         self.model_id = model_id
@@ -226,8 +226,7 @@ class GeminiClientWrapper:
         # 3. Rate Limiting (Acquire)
         # Background calls (ingestion, summary) use lower priority = 1 to yield to interactive turns
         priority = 0 if call_type == "chat_turn" else 1
-        if self.rate_limiter:
-            await self.rate_limiter.acquire(priority=priority)
+        await self.rate_limiter.acquire(priority=priority)
 
         status_code = 200
         headers: dict[str, str] = {}
@@ -284,8 +283,7 @@ class GeminiClientWrapper:
             
         finally:
             # 5. Rate Limiting (Report Result)
-            if self.rate_limiter:
-                self.rate_limiter.report_result(status_code, headers)
+            self.rate_limiter.report_result(status_code, headers)
 
             # 6. Usage Logging (B3) — one row per call, always
             was_rate_limited = status_code == 429
@@ -328,8 +326,7 @@ class GeminiClientWrapper:
         **kwargs
     ) -> Any:
         """Helper to wrap unary Gemini API calls with rate limiting and logging."""
-        if self.rate_limiter:
-            await self.rate_limiter.acquire(priority=priority)
+        await self.rate_limiter.acquire(priority=priority)
             
         status_code = 200
         headers: dict[str, str] = {}
@@ -342,8 +339,7 @@ class GeminiClientWrapper:
                 headers = dict(e.response.headers)
             raise e
         finally:
-            if self.rate_limiter:
-                self.rate_limiter.report_result(status_code, headers)
+            self.rate_limiter.report_result(status_code, headers)
             was_rate_limited = status_code == 429
             log_row = GeminiUsageLog(
                 id=uuid.uuid4(),
@@ -412,5 +408,5 @@ class GeminiClientWrapper:
         # Note: we are passing document_name here because we switched to the single-step flow.
         await self._execute_with_tracking(
             db, call_type, 1, session_id,
-            self.client.aio.file_search_stores.documents.delete, name=file_name
+            self.client.aio.file_search_stores.documents.delete, name=file_name, config={"force": True}
         )

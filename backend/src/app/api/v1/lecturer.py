@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, status, File, Form, UploadFile
+from fastapi import APIRouter, Depends, Query, status, File, Form, UploadFile, Request
 from fastapi.responses import JSONResponse
 
 from arq import ArqRedis
@@ -153,13 +153,15 @@ async def update_material(
     status_code=status.HTTP_200_OK
 )
 async def delete_material(
+    request: Request,
     offering_id: uuid.UUID,
     material_id: uuid.UUID,
     current_user: AuthorizedLecturer,
     session: DBSession,
 ):
     svc = LecturerService(session)
-    await svc.delete_material(current_user, offering_id, material_id)
+    rate_limiter = request.app.state.tutor_rate_limiter
+    await svc.delete_material(current_user, offering_id, material_id, rate_limiter)
     return MessageResponse(message="Deleted successfully")
 
 

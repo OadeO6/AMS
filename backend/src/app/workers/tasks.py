@@ -330,10 +330,11 @@ async def ingest_material_task(ctx: dict[str, Any], material_id: str) -> None:
     session_factory: async_sessionmaker[AsyncSession] = ctx["session_factory"]
     mat_uuid = uuid.UUID(material_id)
 
-    rate_limiter = GeminiRateLimiter(redis=ctx["redis"])
+    rate_limiter = GeminiRateLimiter()
+    rate_limiter.start()
     wrapper = GeminiClientWrapper(
         api_key=settings.GEMINI_API_KEY,
-        model_id=settings.GEMINI_MODEL_ID,
+        model_id=settings.GEMINI_MODEL,
         rate_limiter=rate_limiter
     )
 

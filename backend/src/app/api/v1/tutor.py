@@ -15,6 +15,7 @@ from app.services.tutor_pipeline import (
     create_fork_session,
 )
 from app.services.gemini_wrapper import GeminiClientWrapper
+from app.services.gemini_rate_limiter import GeminiRateLimiter
 from app.config import settings
 from pydantic import BaseModel, ConfigDict
 from datetime import datetime
@@ -211,7 +212,8 @@ async def chat_turn(
     
     wrapper = GeminiClientWrapper(
         api_key=settings.GEMINI_API_KEY,
-        model_id=settings.GEMINI_MODEL
+        model_id=settings.GEMINI_MODEL,
+        rate_limiter=request.app.state.tutor_rate_limiter,
     )
     
     # Execute chat turn returns an AsyncGenerator of string chunks

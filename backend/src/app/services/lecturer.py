@@ -279,26 +279,72 @@ class LecturerService:
 
         if needs_reindex:
             # Mark status as stale_needs_reindex
-            status_res = await self.session.execute(
+            status_res = await self._session.execute(
                 select(MaterialIndexStatus).where(MaterialIndexStatus.material_id == material.id)
             )
             status_record = status_res.scalar_one_or_none()
             if status_record:
                 status_record.status = "stale_needs_reindex"
-                self.session.add(status_record)
-                await self.session.flush()
+                self._session.add(status_record)
+                await self._session.flush()
                 
             await arq.enqueue_job("ingest_material_task", material_id=str(mat.id))
             
         return mat
 
     async def delete_material(
-        self, lecturer: User, offering_id: uuid.UUID, material_id: uuid.UUID
+        self,
+        lecturer: User,
+        offering_id: uuid.UUID,
+        material_id: uuid.UUID,
+        rate_limiter: "GeminiRateLimiter",
     ) -> None:
+        from app.models.tutor import MaterialIndexStatus
+        from app.services.gemini_wrapper import GeminiClientWrapper
+        from app.config import settings
+        from sqlalchemy import select
+        import structlog
+        
+        logger = structlog.get_logger()
+        
         await self.get_assigned_offering(lecturer, offering_id)
         material = await self.material_repo.get_by_id(material_id)
         if not material or material.offering_id != offering_id:
             raise NotFoundError("Material not found")
+            
+        # Clean up Gemini remote document if it exists before cascading DB deletion
+        status_res = await self._session.execute(
+            select(MaterialIndexStatus).where(MaterialIndexStatus.material_id == material_id)
+        )
+        status_record = status_res.scalar_one_or_none()
+        
+        if status_record and status_record.gemini_document_name:
+            wrapper = GeminiClientWrapper(
+                api_key=settings.GEMINI_API_KEY, 
+                model_id=settings.GEMINI_MODEL,
+                rate_limiter=rate_limiter
+            )
+            try:
+                await wrapper.delete_file(
+                    self._session,
+                    file_name=status_record.gemini_document_name,
+                    call_type="cleanup",
+                )
+                logger.info(
+                    "Cleaned up remote Gemini document on material deletion",
+                    material_id=str(material_id),
+                    gemini_document_name=status_record.gemini_document_name,
+                )
+            except Exception as e:
+                # Deliberate decision: Do not block material deletion on remote cleanup failure.
+                logger.warning(
+                    "Failed to clean up Gemini document during material deletion",
+                    material_id=str(material_id),
+                    gemini_document_name=status_record.gemini_document_name,
+                    error=str(e),
+                    exc_info=True,
+                )
+                
         await self.material_repo.delete(material)
 
     async def index_material(

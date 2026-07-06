@@ -17,6 +17,7 @@ from app.core.arq_pool import init_arq_pool, close_arq_pool
 from app.core.security import get_password_hash
 from app.models.user import User, UserRole
 from app.services.storage import storage_service
+from app.services.gemini_rate_limiter import GeminiRateLimiter
 from sqlalchemy import select
 
 if TYPE_CHECKING:
@@ -81,11 +82,21 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Initialise object storage — verify/create bucket
     await storage_service.ensure_bucket_exists()
 
+    # Instantiate the shared Gemini rate-limiter singleton and start its
+    # background dispatcher. Every GeminiClientWrapper created in this process
+    # must reference this instance — it is the §6 single chokepoint.
+    tutor_rate_limiter = GeminiRateLimiter()
+    tutor_rate_limiter.start()
+    app.state.tutor_rate_limiter = tutor_rate_limiter
+
     # 2. Yield control back to FastAPI to serve requests
     yield
 
     # 3. Shutdown phase
     logger.info("Application shutting down... draining connections")
+
+    # Stop the rate limiter dispatcher before draining other connections
+    app.state.tutor_rate_limiter.stop()
 
     await redis_pool.close()
     await engine.dispose()
