@@ -248,7 +248,10 @@ async def chat_turn(
             )
             if last_msg and last_msg.metadata_json:
                 import json
-                yield f"event: metadata\\ndata: {json.dumps(last_msg.metadata_json)}\\n\\n"
+                # Surface the tutor message id so the client can fork at this
+                # message via POST /tutor/sessions/{id}/fork (which requires it).
+                meta = { "message_id": str(last_msg.id), **last_msg.metadata_json }
+                yield f"event: metadata\\ndata: {json.dumps(meta)}\\n\\n"
                 
         except Exception as e:
             yield f"event: error\\ndata: {str(e)}\\n\\n"
