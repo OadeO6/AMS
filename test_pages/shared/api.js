@@ -55,6 +55,76 @@ const api = {
     patch(p,b) { return this.request('PATCH', p, { body: b }); },
     del(p)     { return this.request('DELETE', p); },
     upload(p, fd) { return this.request('POST', p, { formData: fd }); },
+
+    /**
+     * POST a JSON body and consume a Server-Sent Events stream.
+     *
+     * @param {string} path  - API path (e.g. '/tutor/sessions/.../chat')
+     * @param {object} body  - JSON body
+     * @param {object} cbs   - { onChunk(text), onEvent(name, data), onError(err), onDone() }
+     * @returns {AbortController}  - call .abort() to cancel the stream
+     */
+    streamPost(path, body, cbs = {}) {
+        const controller = new AbortController();
+        (async () => {
+            try {
+                const res = await fetch(this.baseUrl + path, {
+                    method: 'POST',
+                    headers: this._headers({ 'Content-Type': 'application/json', Accept: 'text/event-stream' }),
+                    body: JSON.stringify(body),
+                    signal: controller.signal,
+                });
+                if (!res.ok) {
+                    let detail = '';
+                    try { detail = await res.text(); } catch {}
+                    throw new Error(`HTTP ${res.status}${detail ? ': ' + detail : ''}`);
+                }
+                if (!res.body) throw new Error('No response body for stream.');
+
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    buffer += decoder.decode(value, { stream: true });
+
+                    // SSE events are separated by a blank line.
+                    const events = buffer.split('\n\n');
+                    buffer = events.pop() ?? '';
+
+                    for (const rawEvent of events) {
+                        const lines = rawEvent.split('\n');
+                        let event = 'message';
+                        const dataParts = [];
+                        for (const line of lines) {
+                            if (line.startsWith('event:')) event = line.slice(6).trim();
+                            else if (line.startsWith('data:')) dataParts.push(line.slice(5).replace(/^ /, ''));
+                        }
+                        const data = dataParts.join('\n');
+                        if (!data && event === 'message') continue;
+
+                        if (event === 'error') {
+                            throw new Error(data || 'Stream error');
+                        }
+                        if (event === 'metadata') {
+                            let parsed = data;
+                            try { parsed = JSON.parse(data); } catch {}
+                            cbs.onEvent?.('metadata', parsed);
+                            continue;
+                        }
+                        cbs.onChunk?.(data);
+                    }
+                }
+                cbs.onDone?.();
+            } catch (err) {
+                if (controller.signal.aborted) return;
+                cbs.onError?.(err instanceof Error ? err : new Error(String(err)));
+            }
+        })();
+        return controller;
+    },
 };
 
 /* ── Toast ── */
