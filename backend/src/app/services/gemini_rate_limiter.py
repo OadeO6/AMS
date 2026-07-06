@@ -16,6 +16,8 @@ import asyncio
 import logging
 import time
 from itertools import count
+from contextlib import asynccontextmanager
+from typing import AsyncGenerator
 
 from app.config import settings
 from app.services.gemini_wrapper import GeminiRateLimiterInterface
@@ -94,9 +96,11 @@ class GeminiRateLimiter(GeminiRateLimiterInterface):
     # Public API — used by GeminiClientWrapper
     # ------------------------------------------------------------------
 
-    async def acquire(self, priority: int = 0) -> None:
+    @asynccontextmanager
+    async def acquire(self, priority: int = 0, req_idx: int | None = None) -> AsyncGenerator[None, None]:
         """
-        Block until a quota slot is available, then return.
+        Block until a quota slot is available, then yield. The semaphore is released
+        when the context block exits.
 
         Raises QuotaExhausted if:
         - The circuit breaker is open, OR
@@ -142,6 +146,16 @@ class GeminiRateLimiter(GeminiRateLimiterInterface):
             raise QuotaExhausted(
                 f"Timed out waiting for Gemini slot after {self._max_wait}s", circuit_open=False
             )
+
+        # The dispatcher acquired the semaphore for us.
+        _log_id = req_idx if req_idx is not None else seq
+        print(f"      [SEMAPHORE] Req {_log_id} ACQUIRED lock at {time.time():.3f}")
+
+        try:
+            yield
+        finally:
+            print(f"      [SEMAPHORE] Req {_log_id} RELEASED lock at {time.time():.3f}")
+            self._semaphore.release()
 
     def report_result(self, status_code: int, response_headers: dict[str, str]) -> None:
         """
@@ -221,12 +235,14 @@ class GeminiRateLimiter(GeminiRateLimiterInterface):
                 logger.debug("GeminiRateLimiter: honouring Retry-After, sleeping %.1fs", wait)
                 await asyncio.sleep(wait)
 
-            async with self._semaphore:
-                if not future.cancelled():
-                    future.set_result(None)
-                # Yield to allow the resolved coroutine to actually make the API call
-                # before we pop and resolve the next waiter
-                await asyncio.sleep(0)
+            # Acquire semaphore on behalf of the caller
+            await self._semaphore.acquire()
+            if not future.cancelled():
+                # Wake up the caller. The caller is now responsible for releasing the semaphore.
+                future.set_result(None)
+            else:
+                # If caller cancelled/timed out, release the semaphore for the next one
+                self._semaphore.release()
 
             self._queue.task_done()
 

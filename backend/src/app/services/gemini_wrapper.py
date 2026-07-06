@@ -1,5 +1,6 @@
 import logging
 import uuid
+from contextlib import asynccontextmanager
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -90,9 +91,10 @@ class GeminiRateLimiterInterface:
     """
     Abstract interface for the B2 Rate Limiter.
     """
-    async def acquire(self, priority: int = 0) -> None:
+    @asynccontextmanager
+    async def acquire(self, priority: int = 0, req_idx: int | None = None) -> AsyncGenerator[None, None]:
         """Block until a slot is available."""
-        pass
+        yield
 
     def report_result(self, status_code: int, response_headers: dict[str, str]) -> None:
         """Feed real response data back to adapt pacing."""
@@ -226,7 +228,7 @@ class GeminiClientWrapper:
         # 3. Rate Limiting (Acquire)
         # Background calls (ingestion, summary) use lower priority = 1 to yield to interactive turns
         priority = 0 if call_type == "chat_turn" else 1
-        await self.rate_limiter.acquire(priority=priority)
+        req_idx = kwargs.pop('_req_idx', None)
 
         status_code = 200
         headers: dict[str, str] = {}
@@ -237,42 +239,43 @@ class GeminiClientWrapper:
 
         # 4. Execute API Call
         try:
-            response_stream = await self.client.aio.interactions.create(**kwargs)
-            
-            async for event in response_stream:
-                event_type = getattr(event, 'event_type', None)
+            async with self.rate_limiter.acquire(priority=priority, req_idx=req_idx):
+                response_stream = await self.client.aio.interactions.create(**kwargs)
                 
-                # step.delta — streamed text/tool chunks
-                if event_type == 'step.delta':
-                    delta = getattr(event, 'delta', None)
-                    if delta is not None:
-                        delta_type = getattr(delta, 'type', None)
-                        if delta_type == 'text':
-                            text = getattr(delta, 'text', None)
-                            if text:
-                                yield GeminiStreamChunk(text=text)
-                        elif delta_type == 'function_call':
-                            function_call = getattr(delta, 'function_call', None)
-                            if function_call and getattr(function_call, 'name', None) == 'suggest_fork':
-                                args = getattr(function_call, 'args', None)
-                                if args:
-                                    if isinstance(args, dict):
-                                        fork_suggestion = args
-                                    else:
-                                        try:
-                                            fork_suggestion = dict(args)
-                                        except Exception:
-                                            pass
-                
-                # interaction.completed — final metadata (interaction_id + token counts)
-                elif event_type == 'interaction.completed':
-                    completed_interaction = getattr(event, 'interaction', None)
-                    if completed_interaction is not None:
-                        interaction_id = getattr(completed_interaction, 'id', None)
-                        usage = getattr(completed_interaction, 'usage', None)
-                        if usage is not None:
-                            prompt_tokens = getattr(usage, 'total_input_tokens', None)
-                            candidate_tokens = getattr(usage, 'total_output_tokens', None)
+                async for event in response_stream:
+                    event_type = getattr(event, 'event_type', None)
+                    
+                    # step.delta — streamed text/tool chunks
+                    if event_type == 'step.delta':
+                        delta = getattr(event, 'delta', None)
+                        if delta is not None:
+                            delta_type = getattr(delta, 'type', None)
+                            if delta_type == 'text':
+                                text = getattr(delta, 'text', None)
+                                if text:
+                                    yield GeminiStreamChunk(text=text)
+                            elif delta_type == 'function_call':
+                                function_call = getattr(delta, 'function_call', None)
+                                if function_call and getattr(function_call, 'name', None) == 'suggest_fork':
+                                    args = getattr(function_call, 'args', None)
+                                    if args:
+                                        if isinstance(args, dict):
+                                            fork_suggestion = args
+                                        else:
+                                            try:
+                                                fork_suggestion = dict(args)
+                                            except Exception:
+                                                pass
+                    
+                    # interaction.completed — final metadata (interaction_id + token counts)
+                    elif event_type == 'interaction.completed':
+                        completed_interaction = getattr(event, 'interaction', None)
+                        if completed_interaction is not None:
+                            interaction_id = getattr(completed_interaction, 'id', None)
+                            usage = getattr(completed_interaction, 'usage', None)
+                            if usage is not None:
+                                prompt_tokens = getattr(usage, 'total_input_tokens', None)
+                                candidate_tokens = getattr(usage, 'total_output_tokens', None)
 
         except Exception as e:
             # Attempt to extract raw headers and status code from API errors
@@ -326,13 +329,12 @@ class GeminiClientWrapper:
         **kwargs
     ) -> Any:
         """Helper to wrap unary Gemini API calls with rate limiting and logging."""
-        await self.rate_limiter.acquire(priority=priority)
-            
         status_code = 200
         headers: dict[str, str] = {}
         
         try:
-            return await func(*args, **kwargs)
+            async with self.rate_limiter.acquire(priority=priority):
+                return await func(*args, **kwargs)
         except Exception as e:
             status_code = getattr(e, 'code', 500)
             if hasattr(e, 'response') and hasattr(e.response, 'headers'):
