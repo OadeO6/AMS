@@ -1,18 +1,18 @@
 import logging
 import uuid
-from contextlib import asynccontextmanager
 from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from google import genai
-from google.genai import types, interactions
-from sqlalchemy.ext.asyncio import AsyncSession
+from google.genai import types
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.tutor import GeminiUsageLog
 from app.models.course import Course
+from app.models.tutor import GeminiUsageLog
 
 logger = logging.getLogger(__name__)
 
@@ -73,13 +73,13 @@ async def get_course_outline(course_id: str, db: AsyncSession) -> str | None:
         course_uuid = uuid.UUID(course_id)
     except ValueError:
         return None
-        
+
     result = await db.execute(select(Course).where(Course.id == course_uuid))
     course = result.scalar_one_or_none()
-    
+
     if not course or not course.description:
         return None
-        
+
     return course.description
 
 
@@ -128,8 +128,9 @@ class GeminiClientWrapper:
         call_type: str = "chat_turn",
         session_id: uuid.UUID | None = None,
         file_search_store_name: str | None = None,
+        _req_idx: str | None = None,
     ) -> AsyncGenerator[GeminiStreamChunk | GeminiStreamResult, None]:
-        
+
         # 1. Build Tools
         # interactions.create requires ToolParam dicts with a discriminated 'type' key —
         # NOT types.Tool Pydantic objects or raw Python callables (those only work with
@@ -177,12 +178,16 @@ class GeminiClientWrapper:
                 }
             }
         ]
-        
+
         if file_search_store_name:
-            tools.append({
+            # Google GenAI Interactions API currently does not allow combining built-in tools (file_search) 
+            # with function calling in the same request.
+            # We prioritize file_search if a store is configured.
+            logger.warning("file_search_store_name provided: disabling function calling (suggest_fork, get_course_outline) due to API limitations.")
+            tools = [{
                 "type": "file_search",
                 "file_search_store_names": [file_search_store_name]
-            })
+            }]
 
         # 2. Map Context Arguments
         kwargs: dict[str, Any] = {
@@ -195,40 +200,28 @@ class GeminiClientWrapper:
         if isinstance(context, PreviousInteractionContext):
             kwargs["previous_interaction_id"] = context.last_interaction_id
             kwargs["input"] = context.student_message
-        
+
         elif isinstance(context, SummaryReplayContext):
             combined_input = f"Session History Summary:\n{context.rolling_summary}\n\nStudent: {context.student_message}"
             kwargs["input"] = combined_input
 
         elif isinstance(context, FullHistoryContext):
-            # Convert list[types.Content] to the list[StepParam] format that the
-            # Interactions API expects. We must use interactions.UserInputStep and 
-            # interactions.ModelOutputStep with a list of interactions.TextContent objects.
-            def _content_to_step(content: types.Content) -> Any:
-                text_parts = [
-                    interactions.TextContent(text=p.text) 
-                    for p in (content.parts or []) if getattr(p, "text", None)
-                ]
-                if content.role == "user":
-                    return interactions.UserInputStep(content=text_parts)
-                else:
-                    return interactions.ModelOutputStep(content=text_parts)
-            
-            steps: list[Any] = [_content_to_step(c) for c in context.history]
-            steps.append(
-                interactions.UserInputStep(
-                    content=[interactions.TextContent(text=context.student_message)]
-                )
-            )
-            kwargs["input"] = steps
-            
+            history_text = "\n".join([
+                f"{'Student' if c.role == 'user' else 'Tutor'}: {c.parts[0].text}"
+                for c in context.history
+            ])
+            if history_text:
+                kwargs["input"] = f"Session History:\n{history_text}\n\nStudent: {context.student_message}"
+            else:
+                kwargs["input"] = context.student_message
+
         else:
             raise ValueError(f"Unknown TurnContext type: {type(context)}")
 
         # 3. Rate Limiting (Acquire)
         # Background calls (ingestion, summary) use lower priority = 1 to yield to interactive turns
         priority = 0 if call_type == "chat_turn" else 1
-        req_idx = kwargs.pop('_req_idx', None)
+        req_idx = _req_idx
 
         status_code = 200
         headers: dict[str, str] = {}
@@ -238,21 +231,28 @@ class GeminiClientWrapper:
         fork_suggestion = None
 
         # 4. Execute API Call
+        accumulated_text = ""
         try:
             async with self.rate_limiter.acquire(priority=priority, req_idx=req_idx):
                 response_stream = await self.client.aio.interactions.create(**kwargs)
-                
+
                 async for event in response_stream:
                     event_type = getattr(event, 'event_type', None)
-                    
+
+                    if event_type == 'error':
+                        error_obj = getattr(event, 'error', None)
+                        msg = getattr(error_obj, 'message', str(error_obj))
+                        raise RuntimeError(f"Gemini API returned error event: {msg}")
+
                     # step.delta — streamed text/tool chunks
-                    if event_type == 'step.delta':
+                    elif event_type == 'step.delta':
                         delta = getattr(event, 'delta', None)
                         if delta is not None:
                             delta_type = getattr(delta, 'type', None)
                             if delta_type == 'text':
                                 text = getattr(delta, 'text', None)
                                 if text:
+                                    accumulated_text += text
                                     yield GeminiStreamChunk(text=text)
                             elif delta_type == 'function_call':
                                 function_call = getattr(delta, 'function_call', None)
@@ -266,7 +266,7 @@ class GeminiClientWrapper:
                                                 fork_suggestion = dict(args)
                                             except Exception:
                                                 pass
-                    
+
                     # interaction.completed — final metadata (interaction_id + token counts)
                     elif event_type == 'interaction.completed':
                         completed_interaction = getattr(event, 'interaction', None)
@@ -276,6 +276,16 @@ class GeminiClientWrapper:
                             if usage is not None:
                                 prompt_tokens = getattr(usage, 'total_input_tokens', None)
                                 candidate_tokens = getattr(usage, 'total_output_tokens', None)
+                        
+                        # Extract JSON fork suggestion from accumulated text
+                        import re
+                        import json
+                        match = re.search(r"```json fork_suggestion\s*(\{.*?\})\s*```", accumulated_text, re.DOTALL)
+                        if match and not fork_suggestion:
+                            try:
+                                fork_suggestion = json.loads(match.group(1))
+                            except Exception as e:
+                                logger.warning(f"Failed to parse inline fork suggestion: {e}")
 
         except Exception as e:
             # Attempt to extract raw headers and status code from API errors
@@ -283,7 +293,7 @@ class GeminiClientWrapper:
             if hasattr(e, 'response') and hasattr(e.response, 'headers'):
                 headers = dict(e.response.headers)
             raise e
-            
+
         finally:
             # 5. Rate Limiting (Report Result)
             self.rate_limiter.report_result(status_code, headers)
@@ -298,7 +308,7 @@ class GeminiClientWrapper:
                 was_rate_limited=was_rate_limited,
                 prompt_token_count=prompt_tokens,
                 candidate_token_count=candidate_tokens,
-                created_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
             )
             db.add(log_row)
             # Flush without full commit — caller owns the transaction boundary
@@ -331,7 +341,7 @@ class GeminiClientWrapper:
         """Helper to wrap unary Gemini API calls with rate limiting and logging."""
         status_code = 200
         headers: dict[str, str] = {}
-        
+
         try:
             async with self.rate_limiter.acquire(priority=priority):
                 return await func(*args, **kwargs)
@@ -349,16 +359,16 @@ class GeminiClientWrapper:
                 call_type=call_type,
                 status_code=status_code,
                 was_rate_limited=was_rate_limited,
-                created_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
             )
             db.add(log_row)
             await db.flush()
 
     async def create_file_search_store(
-        self, 
-        db: AsyncSession, 
-        display_name: str, 
-        call_type: str = "ingestion", 
+        self,
+        db: AsyncSession,
+        display_name: str,
+        call_type: str = "ingestion",
         session_id: uuid.UUID | None = None
     ) -> str:
         """Create a new file search store and return its unique name."""
@@ -370,12 +380,12 @@ class GeminiClientWrapper:
         return store.name
 
     async def upload_file_to_store(
-        self, 
-        db: AsyncSession, 
-        file_path: str, 
-        display_name: str, 
-        store_name: str, 
-        call_type: str = "ingestion", 
+        self,
+        db: AsyncSession,
+        file_path: str,
+        display_name: str,
+        store_name: str,
+        call_type: str = "ingestion",
         session_id: uuid.UUID | None = None
     ) -> str:
         """Uploads a file to Gemini and adds it to the specified store. Returns the Gemini document name."""
@@ -383,27 +393,27 @@ class GeminiClientWrapper:
         upload_config = {"display_name": display_name}
         operation = await self._execute_with_tracking(
             db, call_type, 1, session_id,
-            self.client.aio.file_search_stores.upload_to_file_search_store, 
-            file_search_store_name=store_name, 
-            file=file_path, 
+            self.client.aio.file_search_stores.upload_to_file_search_store,
+            file_search_store_name=store_name,
+            file=file_path,
             config=upload_config
         )
-        
+
         # Poll the operation until it's done
         while not operation.done:
             await asyncio.sleep(2)
             operation = await self.client.aio.operations.get(operation=operation)
-            
+
         if operation.error:
             raise Exception(f"Upload failed: {operation.error}")
-            
+
         return operation.response.document_name if operation.response else ""
 
     async def delete_file(
-        self, 
-        db: AsyncSession, 
-        file_name: str, 
-        call_type: str = "ingestion", 
+        self,
+        db: AsyncSession,
+        file_name: str,
+        call_type: str = "ingestion",
         session_id: uuid.UUID | None = None
     ) -> None:
         """Deletes a document from Gemini File Search Store."""

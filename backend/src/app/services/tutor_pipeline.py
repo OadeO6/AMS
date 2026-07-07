@@ -49,10 +49,7 @@ def build_system_prompt(course: Course, store: CourseFileSearchStore | None) -> 
     """
     Build the system prompt for the chat session according to spec §2.
     """
-    if store and store.system_prompt_override:
-        return store.system_prompt_override
-        
-    return f"""You are an AI tutor for the course "{course.title}" ({course.code}).
+    base_prompt = f"""You are an AI tutor for the course "{course.title}" ({course.code}).
 Your audience is university undergraduates. Your role is to guide students toward
 understanding rather than simply providing answers — but be direct when a student
 is genuinely stuck, asks for a definition, or needs a factual clarification.
@@ -61,7 +58,22 @@ Ground all course-specific and factual claims in the course materials available
 to you via File Search. When a topic is not covered by the materials, say so
 plainly rather than drawing on general knowledge alone.
 
-Course outline: use the get_course_outline tool to retrieve it if relevant."""
+Course Outline/Description:
+{course.description or "No course outline available."}
+
+If you believe the student is digressing and would benefit from exploring a tangential topic in a separate thread, you must suggest a fork.
+To suggest a fork, output a JSON block at the very end of your response, wrapped exactly in a markdown code block tagged with 'json fork_suggestion':
+```json fork_suggestion
+{{
+  "topic": "Concise name of the tangential topic",
+  "reason": "Why this would benefit from a separate thread."
+}}
+```"""
+    
+    if store and store.system_prompt_override:
+        return f"{store.system_prompt_override}\n\n{base_prompt}"
+        
+    return base_prompt
 
 
 async def resolve_turn_context(session: ChatSession, db: AsyncSession, student_message: str) -> TurnContext:
@@ -182,7 +194,8 @@ async def execute_chat_turn(
     wrapper: GeminiClientWrapper, 
     student_message: str,
     system_instruction: str,
-    file_search_store_name: str | None = None
+    file_search_store_name: str | None = None,
+    req_idx: str | None = None
 ) -> AsyncGenerator[str, None]:
     """
     The orchestrator pipeline for a chat turn.
@@ -198,14 +211,18 @@ async def execute_chat_turn(
         db=db,
         call_type="chat_turn",
         session_id=session.id,
-        file_search_store_name=file_search_store_name
+        file_search_store_name=file_search_store_name,
+        _req_idx=req_idx
     )
     
     # 3. Handle mid-request fallback
     try:
         first_chunk = await gen.__anext__()
-    except Exception as e:
+    except StopAsyncIteration:
         first_chunk = None
+    except Exception as e:
+        logger.error(f"Gemini generation failed: {e}", exc_info=True)
+        raise e
 
     if isinstance(first_chunk, GeminiStreamResult) and first_chunk.status_code >= 400:
         if isinstance(context, PreviousInteractionContext):
@@ -222,7 +239,8 @@ async def execute_chat_turn(
                 db=db,
                 call_type="chat_turn",
                 session_id=session.id,
-                file_search_store_name=file_search_store_name
+                file_search_store_name=file_search_store_name,
+                _req_idx=req_idx
             )
             
             try:
@@ -257,10 +275,13 @@ async def execute_chat_turn(
     )
     db.add(student_msg)
     
+    import re
+    cleaned_text = re.sub(r"```json fork_suggestion.*?```", "", full_text, flags=re.DOTALL).strip()
+
     tutor_msg = ChatMessage(
         session_id=session.id,
         role="tutor",
-        content=full_text,
+        content=cleaned_text,
         gemini_interaction_id=final_result.interaction_id if final_result else None,
         metadata_json={
             "prompt_token_count": final_result.prompt_token_count,

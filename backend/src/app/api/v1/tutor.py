@@ -216,14 +216,17 @@ async def chat_turn(
         rate_limiter=request.app.state.tutor_rate_limiter,
     )
     
-    # Execute chat turn returns an AsyncGenerator of string chunks
+    req_idx = request.headers.get("X-Test-Request-ID")
+
+    
     gen = execute_chat_turn(
         session=session,
         db=db,
         wrapper=wrapper,
         student_message=body.student_message,
         system_instruction=system_instruction,
-        file_search_store_name=file_search_store_name
+        file_search_store_name=file_search_store_name,
+        req_idx=req_idx
     )
     
     # Convert string chunks to Server-Sent Events (SSE)
@@ -233,10 +236,12 @@ async def chat_turn(
                 # Check if client disconnected
                 if await request.is_disconnected():
                     break
-                # Yield SSE chunk
-                lines = chunk.replace("\\n", "\\ndata: ")
-                yield f"data: {lines}\\n\\n"
-                
+                # Yield SSE chunk. Per the SSE spec, a chunk containing newlines
+                # must be split into multiple `data:` lines (the client re-joins
+                # them with "\n"). Use real newlines (\n), NOT escaped "\\n".
+                lines = chunk.replace("\n", "\ndata: ")
+                yield f"data: {lines}\n\n"
+
             # Stream has finished and execute_chat_turn has flushed the final message to the DB
             # We can now query the DB for the metadata
             last_msg = await db.scalar(
@@ -250,12 +255,15 @@ async def chat_turn(
                 import json
                 # Surface the tutor message id so the client can fork at this
                 # message via POST /tutor/sessions/{id}/fork (which requires it).
-                meta = { "message_id": str(last_msg.id), **last_msg.metadata_json }
-                yield f"event: metadata\\ndata: {json.dumps(meta)}\\n\\n"
-                
+                meta = {"message_id": str(last_msg.id), **last_msg.metadata_json}
+                yield f"event: metadata\ndata: {json.dumps(meta)}\n\n"
+
         except Exception as e:
-            yield f"event: error\\ndata: {str(e)}\\n\\n"
-            
+            yield f"event: error\ndata: {str(e)}\n\n"
+        finally:
+            import time
+            print(f"      [STREAM] Req {req_idx} generator closed at {time.time():.3f}")
+
     return StreamingResponse(sse_generator(), media_type="text/event-stream")
 
 

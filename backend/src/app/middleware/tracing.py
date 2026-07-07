@@ -7,6 +7,7 @@ Wires OTLP export and instruments FastAPI, SQLAlchemy, HTTPX, and Redis.
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
 import structlog
@@ -30,6 +31,10 @@ logger = structlog.get_logger()
 
 def setup_tracing(app: FastAPI) -> None:
     """Configure completely automated distributed tracing across the stack."""
+
+    if os.environ.get("OTEL_SDK_DISABLED", "").strip().lower() in ("true", "1"):
+        logger.info("OpenTelemetry tracing disabled via OTEL_SDK_DISABLED=true")
+        return
 
     if settings.is_local:
         # In local development, we shouldn't fail or warn loudly if OTLP is missing,

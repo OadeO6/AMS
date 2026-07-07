@@ -97,7 +97,7 @@ class GeminiRateLimiter(GeminiRateLimiterInterface):
     # ------------------------------------------------------------------
 
     @asynccontextmanager
-    async def acquire(self, priority: int = 0, req_idx: int | None = None) -> AsyncGenerator[None, None]:
+    async def acquire(self, priority: int = 0, req_idx: str | int | None = None) -> AsyncGenerator[None, None]:
         """
         Block until a quota slot is available, then yield. The semaphore is released
         when the context block exits.
@@ -112,6 +112,8 @@ class GeminiRateLimiter(GeminiRateLimiterInterface):
         if self._open_until is not None:
             if now < self._open_until:
                 remaining = round(self._open_until - now, 1)
+                caller_id = req_idx if req_idx is not None else "None"
+                print(f"      [SEMAPHORE] Req {caller_id} (seq=N/A) REJECTED at {time.time():.3f} (Circuit Breaker)")
                 raise QuotaExhausted(
                     f"Circuit breaker open — retry in {remaining}s", circuit_open=True
                 )
@@ -123,6 +125,8 @@ class GeminiRateLimiter(GeminiRateLimiterInterface):
 
         # 2. Queue depth check (early rejection — don't let the queue grow unbounded)
         if self._queue.qsize() >= self._max_queue_depth:
+            caller_id = req_idx if req_idx is not None else "None"
+            print(f"      [SEMAPHORE] Req {caller_id} (seq=N/A) REJECTED at {time.time():.3f} (Queue Full)")
             raise QuotaExhausted(
                 f"Gemini request queue full ({self._max_queue_depth} waiters)", circuit_open=False
             )
@@ -135,6 +139,7 @@ class GeminiRateLimiter(GeminiRateLimiterInterface):
         loop = asyncio.get_event_loop()
         future: asyncio.Future[None] = loop.create_future()
         seq = next(self._seq)
+        caller_id = req_idx if req_idx is not None else "None"
         await self._queue.put((priority, seq, future))
 
         # 5. Wait for the dispatcher to resolve our future, with timeout
@@ -143,18 +148,18 @@ class GeminiRateLimiter(GeminiRateLimiterInterface):
         except TimeoutError:
             # Cancel our pending future to free the queue slot
             future.cancel()
+            print(f"      [SEMAPHORE] Req {caller_id} (seq={seq}) REJECTED at {time.time():.3f} (Timeout)")
             raise QuotaExhausted(
                 f"Timed out waiting for Gemini slot after {self._max_wait}s", circuit_open=False
             )
 
         # The dispatcher acquired the semaphore for us.
-        _log_id = req_idx if req_idx is not None else seq
-        print(f"      [SEMAPHORE] Req {_log_id} ACQUIRED lock at {time.time():.3f}")
+        print(f"      [SEMAPHORE] Req {caller_id} (seq={seq}) ACQUIRED lock at {time.time():.3f}")
 
         try:
             yield
         finally:
-            print(f"      [SEMAPHORE] Req {_log_id} RELEASED lock at {time.time():.3f}")
+            print(f"      [SEMAPHORE] Req {caller_id} (seq={seq}) RELEASED lock at {time.time():.3f}")
             self._semaphore.release()
 
     def report_result(self, status_code: int, response_headers: dict[str, str]) -> None:

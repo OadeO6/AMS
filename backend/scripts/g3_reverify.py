@@ -216,7 +216,11 @@ async def run():
             import time
             async def timed_req(req_idx):
                 start_t = time.time()
-                r = await client.post(f"/api/v1/tutor/sessions/{chat_session_id}/chat", json=chat_payload)
+                r = await client.post(
+                    f"/api/v1/tutor/sessions/{chat_session_id}/chat", 
+                    json=chat_payload,
+                    headers={"X-Test-Request-ID": f"Script-Req-{req_idx}"}
+                )
                 end_t = time.time()
                 return req_idx, r, start_t, end_t
                 

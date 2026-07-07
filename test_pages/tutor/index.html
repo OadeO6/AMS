@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AMS — AI Tutor</title>
+    <link rel="stylesheet" href="../shared/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.6/purify.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap');
+
+        body, html {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+            color: #e2e8f0;
+            margin: 0;
+            height: 100vh;
+        }
+        
+        .page-content {
+            padding: 20px 40px;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            background: linear-gradient(90deg, #60a5fa, #c084fc);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            font-weight: 600;
+        }
+
+        .tutor-layout {
+            display: grid;
+            grid-template-columns: 320px 1fr;
+            gap: 24px;
+            height: calc(100vh - 160px);
+            align-items: start;
+        }
+
+        .sidebar {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(12px);
+            border-radius: 16px;
+            padding: 20px;
+            border: 1px solid rgba(255,255,255,0.1);
+            box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+            height: 100%;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .chat-area {
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(16px);
+            border-radius: 16px;
+            border: 1px solid rgba(255,255,255,0.1);
+            box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .chat-messages {
+            flex-grow: 1;
+            padding: 24px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            scroll-behavior: smooth;
+        }
+
+        .message {
+            max-width: 85%;
+            padding: 14px 20px;
+            border-radius: 12px;
+            line-height: 1.6;
+            word-wrap: break-word;
+            animation: fadeIn 0.3s ease-out forwards;
+            position: relative;
+        }
+        
+        .message p { margin: 0 0 10px 0; }
+        .message p:last-child { margin: 0; }
+        .message pre { background: rgba(0,0,0,0.3); padding: 10px; border-radius: 6px; overflow-x: auto; }
+        .message code { font-family: monospace; font-size: 0.9em; background: rgba(0,0,0,0.2); padding: 2px 4px; border-radius: 3px; }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .message.student {
+            align-self: flex-end;
+            background: linear-gradient(135deg, #3b82f6, #4f46e5);
+            color: #ffffff;
+            border-bottom-right-radius: 2px;
+            box-shadow: 0 4px 15px rgba(59, 130, 246, 0.3);
+        }
+
+        .message.tutor {
+            align-self: flex-start;
+            background: rgba(51, 65, 85, 0.8);
+            border: 1px solid rgba(255,255,255,0.05);
+            border-bottom-left-radius: 2px;
+            color: #f8fafc;
+        }
+
+        .message.error {
+            align-self: center;
+            background: rgba(220, 38, 38, 0.2);
+            color: #fca5a5;
+            border: 1px solid rgba(220, 38, 38, 0.4);
+            font-size: 0.9em;
+        }
+
+        .message.system {
+            align-self: center;
+            background: transparent;
+            color: #94a3b8;
+            font-size: 0.85em;
+            font-style: italic;
+        }
+
+        .chat-input-area {
+            padding: 16px 20px;
+            border-top: 1px solid rgba(255,255,255,0.1);
+            display: flex;
+            gap: 12px;
+            background: rgba(30, 41, 59, 0.8);
+        }
+
+        .chat-input-area input {
+            flex-grow: 1;
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid rgba(255,255,255,0.2);
+            color: white;
+            padding: 12px 16px;
+            border-radius: 8px;
+            font-size: 1rem;
+            transition: all 0.2s;
+        }
+        
+        .chat-input-area input:focus {
+            outline: none;
+            border-color: #60a5fa;
+            box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.2);
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #60a5fa, #3b82f6);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.1s, box-shadow 0.2s;
+        }
+        
+        .btn-primary:hover:not(:disabled) {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
+        }
+
+        .session-item {
+            padding: 12px;
+            background: rgba(255,255,255,0.03);
+            border: 1px solid rgba(255,255,255,0.05);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            margin-bottom: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .session-item:hover {
+            background: rgba(255,255,255,0.08);
+            border-color: rgba(255,255,255,0.2);
+        }
+
+        .session-item.active {
+            background: rgba(59, 130, 246, 0.15);
+            border-color: #3b82f6;
+        }
+
+        .session-title {
+            font-weight: 500;
+            font-size: 0.95em;
+            color: #e2e8f0;
+        }
+
+        .session-meta {
+            font-size: 0.8em;
+            color: #94a3b8;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .fork-btn {
+            background: rgba(139, 92, 246, 0.2);
+            color: #c4b5fd;
+            border: 1px solid rgba(139, 92, 246, 0.4);
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 0.85em;
+            cursor: pointer;
+            margin-top: 10px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+        }
+        .fork-btn:hover {
+            background: rgba(139, 92, 246, 0.4);
+            color: #fff;
+        }
+        
+        .msg-edit-btn {
+            position: absolute;
+            top: -10px;
+            left: -10px;
+            background: #1e293b;
+            color: #94a3b8;
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            font-size: 12px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transition: opacity 0.2s, transform 0.2s;
+        }
+        
+        .message.student:hover .msg-edit-btn {
+            opacity: 1;
+        }
+        .msg-edit-btn:hover {
+            transform: scale(1.1);
+            color: #fff;
+            border-color: #fff;
+        }
+    </style>
+</head>
+<body>
+    <header class="old-header" style="display:none"><span class="current">AI Tutor</span></header>
+
+    <main>
+        <section class="page-content" id="content">
+            <a href="../student/index.html" class="back-link">← Back to Student Console</a>
+            <h1>🤖 AI Tutor</h1>
+            <p class="subtitle">Select a course to chat with its AI tutor.</p>
+
+            <div id="auth-warn" class="alert warn hidden">
+                You must log in as a Student to use this console.
+            </div>
+
+            <div id="tutor-content" class="hidden tutor-layout">
+                <div class="sidebar">
+                    <div class="form-group">
+                        <label>Select Course</label>
+                        <select id="course-select">
+                            <option value="">Loading courses...</option>
+                        </select>
+                    </div>
+                    
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
+                        <h3 style="margin:0; font-size: 1.1em;">Sessions</h3>
+                        <button id="btn-new-session" class="btn-sm" disabled>+ New</button>
+                    </div>
+                    
+                    <div id="session-list">
+                        <div class="empty-state" style="padding: 10px; font-size: 0.9em; text-align: center;">No course selected</div>
+                    </div>
+                </div>
+
+                <div class="chat-area">
+                    <div class="chat-messages" id="chat-messages">
+                        <div class="message system">Select a session to start chatting.</div>
+                    </div>
+                    <div class="chat-input-area">
+                        <input type="text" id="chat-input" placeholder="Type your message..." disabled autocomplete="off">
+                        <button id="btn-send" class="btn-primary" disabled>Send</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script src="../shared/layout.js"></script>
+    <script src="../shared/api.js"></script>
+    <script src="../shared/auth.js"></script>
+    <script>
+        // DOM Elements
+        const courseSelect = document.getElementById('course-select');
+        const sessionList = document.getElementById('session-list');
+        const btnNewSession = document.getElementById('btn-new-session');
+        const chatMessages = document.getElementById('chat-messages');
+        const chatInput = document.getElementById('chat-input');
+        const btnSend = document.getElementById('btn-send');
+
+        // State
+        let currentOfferingId = null;
+        let currentSessionId = null;
+        let localMessageCache = {}; // session_id -> array of {role, content, html, message_id, fork_suggestion}
+
+        // 1. Auth Check
+        function checkAuth() {
+            const a = auth.getActiveRole();
+            const isStudent = a && a.role === 'student';
+            document.getElementById('auth-warn').classList.toggle('hidden', isStudent);
+            document.getElementById('tutor-content').classList.toggle('hidden', !isStudent);
+            if (isStudent) {
+                loadCourses();
+            }
+        }
+        window.addEventListener('roleChanged', checkAuth);
+        if (auth.getActiveRole()) checkAuth();
+
+        // 2. Load Courses
+        async function loadCourses() {
+            try {
+                const res = await api.get('/student/courses?status=approved');
+                courseSelect.innerHTML = '<option value="">-- Select a Course --</option>';
+                res.courses.forEach(c => {
+                    const opt = document.createElement('option');
+                    opt.value = c.id; // offering_id
+                    opt.textContent = `${c.code} - ${c.title}`;
+                    courseSelect.appendChild(opt);
+                });
+            } catch (e) {
+                courseSelect.innerHTML = '<option value="">Error loading courses</option>';
+            }
+        }
+
+        courseSelect.addEventListener('change', (e) => {
+            currentOfferingId = e.target.value;
+            if (currentOfferingId) {
+                btnNewSession.disabled = false;
+                loadSessions();
+            } else {
+                btnNewSession.disabled = true;
+                sessionList.innerHTML = '<div class="empty-state">No course selected</div>';
+                clearChat();
+            }
+        });
+
+        // 3. Load Sessions
+        async function loadSessions() {
+            sessionList.innerHTML = 'Loading...';
+            try {
+                const sessions = await api.get(`/tutor/sessions?offering_id=${currentOfferingId}`);
+                if (sessions.length === 0) {
+                    sessionList.innerHTML = '<div class="empty-state">No sessions yet</div>';
+                    return;
+                }
+                sessionList.innerHTML = '';
+                sessions.forEach(s => {
+                    const div = document.createElement('div');
+                    div.className = `session-item ${s.id === currentSessionId ? 'active' : ''}`;
+                    
+                    const dt = new Date(s.updated_at).toLocaleString();
+                    const title = s.title || 'Untitled Session';
+                    const forkTag = s.is_fork ? '<span style="color:var(--blue); font-size:0.8em">[Fork] </span>' : '';
+
+                    div.innerHTML = `
+                        <div class="session-title">${forkTag}${title}</div>
+                        <div class="session-meta">
+                            <span>${s.message_count} msgs</span>
+                            <span>${dt}</span>
+                        </div>
+                        <div class="session-actions">
+                            <button onclick="deleteSession('${s.id}', event)">Delete</button>
+                        </div>
+                    `;
+                    div.addEventListener('click', () => selectSession(s.id));
+                    sessionList.appendChild(div);
+                });
+            } catch (e) {
+                sessionList.innerHTML = `<div class="alert error">${e.message}</div>`;
+            }
+        }
+
+        // 4. Session Actions
+        btnNewSession.addEventListener('click', async () => {
+            try {
+                const title = prompt("Enter a title for the new session (optional):");
+                const res = await api.post('/tutor/sessions', {
+                    offering_id: currentOfferingId,
+                    title: title || undefined
+                });
+                await loadSessions();
+                selectSession(res.id);
+            } catch(e) {
+                alert("Error creating session: " + e.message);
+            }
+        });
+
+        async function deleteSession(id, event) {
+            event.stopPropagation();
+            if (!confirm("Are you sure you want to delete this session?")) return;
+            try {
+                await api.del(`/tutor/sessions/${id}`);
+                if (currentSessionId === id) {
+                    clearChat();
+                }
+                loadSessions();
+            } catch(e) {
+                alert("Error deleting session: " + e.message);
+            }
+        }
+
+        // 5. Chat Interface
+        function clearChat() {
+            currentSessionId = null;
+            chatMessages.innerHTML = '<div class="message system">Select a session to start chatting.</div>';
+            chatInput.disabled = true;
+            btnSend.disabled = true;
+            // update UI selection
+            document.querySelectorAll('.session-item').forEach(el => el.classList.remove('active'));
+        }
+
+        function selectSession(id) {
+            currentSessionId = id;
+            document.querySelectorAll('.session-item').forEach(el => el.classList.remove('active'));
+            // re-render active class (lazy way)
+            loadSessions(); 
+
+            chatInput.disabled = false;
+            btnSend.disabled = false;
+            
+            chatMessages.innerHTML = '';
+            const history = localMessageCache[id] || [];
+            if (history.length === 0) {
+                appendSystemMessage("Started new session. Type a message below.");
+            } else {
+                history.forEach(m => {
+                    const el = document.createElement('div');
+                    el.className = `message ${m.role}`;
+                    
+                    if (m.role === 'student') {
+                        el.dataset.rawContent = m.content;
+                        el.innerHTML = `
+                            ${DOMPurify.sanitize(marked.parse(m.content))}
+                            <button class="msg-edit-btn" onclick="editMessage(this)" title="Edit and Resend">✏️</button>
+                        `;
+                    } else {
+                        el.innerHTML = m.html || DOMPurify.sanitize(marked.parse(m.content));
+                    }
+                    
+                    if (m.fork_suggestion && m.message_id) {
+                        const forkBtn = document.createElement('button');
+                        forkBtn.className = 'fork-btn';
+                        forkBtn.innerHTML = '⑂ Explore in new thread';
+                        forkBtn.onclick = () => forkSession(id, m.message_id);
+                        el.appendChild(document.createElement('br'));
+                        el.appendChild(forkBtn);
+                    }
+                    chatMessages.appendChild(el);
+                });
+                scrollToBottom();
+            }
+        }
+        
+        window.editMessage = function(btn) {
+            const msgEl = btn.closest('.message.student');
+            if (!msgEl || !msgEl.dataset.rawContent) return;
+            chatInput.value = msgEl.dataset.rawContent;
+            chatInput.focus();
+        };
+
+        function appendSystemMessage(text) {
+            const el = document.createElement('div');
+            el.className = 'message system';
+            el.textContent = text;
+            chatMessages.appendChild(el);
+            scrollToBottom();
+        }
+
+        function scrollToBottom() {
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        function appendToCache(sessionId, msgObj) {
+            if (!localMessageCache[sessionId]) localMessageCache[sessionId] = [];
+            localMessageCache[sessionId].push(msgObj);
+        }
+
+        // 6. Send & Stream
+        async function sendMessage() {
+            const text = chatInput.value.trim();
+            if (!text || !currentSessionId) return;
+            
+            chatInput.value = '';
+            chatInput.disabled = true;
+            btnSend.disabled = true;
+
+            // Render student message
+            const stuMsg = document.createElement('div');
+            stuMsg.className = 'message student';
+            stuMsg.dataset.rawContent = text;
+            stuMsg.innerHTML = `
+                ${DOMPurify.sanitize(marked.parse(text))}
+                <button class="msg-edit-btn" onclick="editMessage(this)" title="Edit and Resend">✏️</button>
+            `;
+            chatMessages.appendChild(stuMsg);
+            appendToCache(currentSessionId, {role: 'student', content: text});
+            scrollToBottom();
+
+            // Render tutor placeholder
+            const tutorMsg = document.createElement('div');
+            tutorMsg.className = 'message tutor';
+            tutorMsg.innerHTML = '<span style="opacity:0.5">Typing...</span>';
+            chatMessages.appendChild(tutorMsg);
+            scrollToBottom();
+
+            let fullText = '';
+            
+            try {
+                const a = auth.getActiveRole();
+                const token = a ? a.access_token : null;
+                const response = await fetch(`${api.baseUrl}/tutor/sessions/${currentSessionId}/chat`, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ student_message: text })
+                });
+
+                if (!response.ok) {
+                    const err = await response.json();
+                    throw new Error(err.detail || 'HTTP ' + response.status);
+                }
+
+                tutorMsg.innerHTML = ''; // clear typing indicator
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder("utf-8");
+                let buffer = "";
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    
+                    buffer += decoder.decode(value, { stream: true });
+                    let boundary = buffer.indexOf('\n\n');
+                    
+                    while (boundary !== -1) {
+                        const block = buffer.slice(0, boundary);
+                        buffer = buffer.slice(boundary + 2);
+                        
+                        // Parse SSE block
+                        const lines = block.split('\n');
+                        let currentEvent = 'message';
+                        let currentData = '';
+                        
+                        for (const line of lines) {
+                            if (line.startsWith('event: ')) {
+                                currentEvent = line.substring(7).trim();
+                            } else if (line.startsWith('data: ')) {
+                                currentData += line.substring(6) + '\n';
+                            }
+                        }
+                        
+                        if (currentData) {
+                            currentData = currentData.slice(0, -1); // remove trailing newline
+                            
+                            if (currentEvent === 'message') {
+                                fullText += currentData;
+                                tutorMsg.innerHTML = DOMPurify.sanitize(marked.parse(fullText));
+                                scrollToBottom();
+                            } else if (currentEvent === 'metadata') {
+                                const meta = JSON.parse(currentData);
+                                // Append fork button if suggested
+                                if (meta.fork_suggestion && meta.message_id) {
+                                    const forkBtn = document.createElement('button');
+                                    forkBtn.className = 'fork-btn';
+                                    forkBtn.textContent = '⑂ Explore in new thread';
+                                    forkBtn.onclick = () => forkSession(currentSessionId, meta.message_id);
+                                    tutorMsg.appendChild(document.createElement('br'));
+                                    tutorMsg.appendChild(forkBtn);
+                                    
+                                    // update cache with meta
+                                    const lastCached = localMessageCache[currentSessionId][localMessageCache[currentSessionId].length - 1];
+                                    if (lastCached && lastCached.role === 'tutor') {
+                                        lastCached.message_id = meta.message_id;
+                                        lastCached.fork_suggestion = meta.fork_suggestion;
+                                    }
+                                }
+                            } else if (currentEvent === 'error') {
+                                const errEl = document.createElement('div');
+                                errEl.className = 'message error';
+                                errEl.textContent = currentData;
+                                chatMessages.appendChild(errEl);
+                            }
+                        }
+                        boundary = buffer.indexOf('\n\n');
+                    }
+                }
+                
+                // Cache final tutor message
+                appendToCache(currentSessionId, {role: 'tutor', content: fullText, html: tutorMsg.innerHTML});
+                loadSessions(); // refresh message counts
+                
+            } catch (e) {
+                const errEl = document.createElement('div');
+                errEl.className = 'message error';
+                errEl.textContent = "Error: " + e.message;
+                chatMessages.appendChild(errEl);
+                tutorMsg.remove(); // remove typing indicator if failed
+            } finally {
+                chatInput.disabled = false;
+                btnSend.disabled = false;
+                chatInput.focus();
+                scrollToBottom();
+            }
+        }
+
+        btnSend.addEventListener('click', sendMessage);
+        chatInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendMessage();
+        });
+
+        // 7. Forking (F4)
+        async function forkSession(parentSessionId, messageId) {
+            try {
+                const res = await api.post(`/tutor/sessions/${parentSessionId}/fork`, {
+                    message_id: messageId
+                });
+                alert("Session forked successfully! Switching to new session.");
+                await loadSessions();
+                selectSession(res.id);
+            } catch(e) {
+                alert("Failed to fork session: " + e.message);
+            }
+        }
+    </script>
+</body>
+</html>
