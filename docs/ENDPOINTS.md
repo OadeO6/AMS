@@ -120,24 +120,31 @@
 [x] POST   /lecturer/courses/:courseId/materials/:materialId/index
 
 # Tasks
-[x] POST   /lecturer/courses/:courseId/tasks
-[x] PATCH  /lecturer/courses/:courseId/tasks/:taskId
-[x] DELETE /lecturer/courses/:courseId/tasks/:taskId
-[x] GET    /lecturer/courses/:courseId/tasks
-[x] GET    /lecturer/courses/:courseId/tasks/:taskId
-[x] POST   /lecturer/courses/:courseId/tasks/:taskId/marking-guide
-[x] PATCH  /lecturer/courses/:courseId/tasks/:taskId/ai-grading
+[~] POST   /lecturer/courses/:courseId/tasks
+[~] PATCH  /lecturer/courses/:courseId/tasks/:taskId
+[~] DELETE /lecturer/courses/:courseId/tasks/:taskId
+[~] GET    /lecturer/courses/:courseId/tasks
+[~] GET    /lecturer/courses/:courseId/tasks/:taskId
+[ ] POST   /lecturer/courses/:courseId/tasks/:taskId/publish
+[~] PATCH  /lecturer/courses/:courseId/tasks/:taskId/ai-grading
 
 # Questions
-[x] POST   /lecturer/courses/:courseId/tasks/:taskId/questions
-[x] PATCH  /lecturer/courses/:courseId/tasks/:taskId/questions/:questionId
-[x] DELETE /lecturer/courses/:courseId/tasks/:taskId/questions/:questionId
+[~] POST   /lecturer/courses/:courseId/tasks/:taskId/questions
+[~] PATCH  /lecturer/courses/:courseId/tasks/:taskId/questions/:questionId
+[~] DELETE /lecturer/courses/:courseId/tasks/:taskId/questions/:questionId
+[ ] POST   /lecturer/courses/:courseId/tasks/:taskId/questions/generate
+
+# Marking Guides (versioned)
+[ ] POST   /lecturer/courses/:courseId/tasks/:taskId/marking-guides
+[ ] GET    /lecturer/courses/:courseId/tasks/:taskId/marking-guides
+[ ] POST   /lecturer/courses/:courseId/tasks/:taskId/marking-guides/:guideId/activate
 
 # Submissions
-[x] GET    /lecturer/courses/:courseId/tasks/:taskId/submissions            ?graded
-[x] GET    /lecturer/courses/:courseId/tasks/:taskId/submissions/:submissionId
-[x] PATCH  /lecturer/courses/:courseId/tasks/:taskId/submissions/:submissionId/grade
-[x] POST   /lecturer/courses/:courseId/tasks/:taskId/submissions/approve-ai-grades
+[~] GET    /lecturer/courses/:courseId/tasks/:taskId/submissions            ?graded ?is_late
+[~] GET    /lecturer/courses/:courseId/tasks/:taskId/submissions/:submissionId
+[~] PATCH  /lecturer/courses/:courseId/tasks/:taskId/submissions/:submissionId/grade
+[~] POST   /lecturer/courses/:courseId/tasks/:taskId/submissions/approve-ai-grades
+[ ] POST   /lecturer/courses/:courseId/tasks/:taskId/submissions/regrade
 
 # Sessions
 [x] POST   /lecturer/courses/:courseId/sessions

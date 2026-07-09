@@ -16,7 +16,7 @@ from app.models.faculty import Faculty
 from app.models.gradebook import GradebookEntry
 from app.models.material import Material
 from app.models.notification import Notification, UserDeviceToken
-from app.models.task import Answer, Question, Submission, Task
+from app.models.task import MarkingGuide, Question, Submission, SubQuestionGrade, Task
 from app.models.tutor import (
     ChatMessage,
     ChatSession,
@@ -30,7 +30,6 @@ __all__ = [
     "AcademicSession",
     "Announcement",
     "AnnouncementView",
-    "Answer",
     "Attendance",
     "Base",
     "ClassSession",
@@ -44,12 +43,14 @@ __all__ = [
     "Faculty",
     "GeminiUsageLog",
     "GradebookEntry",
+    "MarkingGuide",
     "Material",
     "MaterialIndexStatus",
     "Notification",
     "Question",
     "Semester",
     "Submission",
+    "SubQuestionGrade",
     "Task",
     "TimestampMixin",
     "User",

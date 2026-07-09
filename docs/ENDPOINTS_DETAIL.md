@@ -858,16 +858,10 @@ For a concise route-list overview, see `ENDPOINTS.md`.
 {
   "title": "string",
   "description": "string (optional)",
-  "due_date": "datetime",
-  "session_id": "string (optional)",
-  "questions": [
-    {
-      "text": "string",
-      "type": "mcq | free_text | document_upload",
-      "score": 0,
-      "options": ["string"]   // required only for mcq
-    }
-  ]
+  "due_date": "datetime (optional — required before publish)",
+  "allow_late_submission": false,
+  "session_id": "uuid (optional)",
+  "questions": []
 }
 ```
 
@@ -876,13 +870,22 @@ For a concise route-list overview, see `ENDPOINTS.md`.
 {
   "message": "string",
   "task": {
-    "id": "string",
+    "id": "uuid",
+    "offering_id": "uuid",
     "title": "string",
-    "due_date": "datetime",
-    "question_count": 0
+    "description": "string | null",
+    "due_date": "datetime | null",
+    "status": "draft",
+    "published_at": null,
+    "allow_late_submission": false,
+    "ai_grading": false,
+    "active_marking_guide_id": null,
+    "created_at": "datetime"
   }
 }
 ```
+
+> Task is always created in `draft` status. `active_marking_guide_id` is always null at creation — teacher creates a marking guide separately and activates it.
 </details>
 
 <details>
@@ -895,12 +898,13 @@ For a concise route-list overview, see `ENDPOINTS.md`.
 {
   "tasks": [
     {
-      "id": "string",
+      "id": "uuid",
       "title": "string",
-      "due_date": "datetime",
+      "due_date": "datetime | null",
+      "status": "draft | published | closed",
       "question_count": 0,
       "total_score": 0,
-      "ai_grading": true
+      "allow_late_submission": false
     }
   ]
 }
@@ -915,20 +919,24 @@ For a concise route-list overview, see `ENDPOINTS.md`.
 **Response:**
 ```json
 {
-  "id": "string",
+  "id": "uuid",
   "title": "string",
-  "description": "string",
-  "due_date": "datetime",
+  "description": "string | null",
+  "due_date": "datetime | null",
+  "status": "draft | published | closed",
+  "allow_late_submission": false,
   "total_score": 0,
-  "ai_grading": true,
-  "marking_guide_url": "string | null",
+  "active_marking_guide_id": "uuid | null",
   "questions": [
     {
-      "id": "string",
+      "id": "uuid",
+      "task_id": "uuid",
+      "parent_question_id": null,
       "text": "string",
-      "type": "string",
       "score": 0,
-      "options": ["string"]   // only for mcq
+      "sub_questions": [
+        { "id": "uuid", "parent_question_id": "uuid", "text": "string", "score": 0 }
+      ]
     }
   ]
 }
@@ -946,7 +954,8 @@ For a concise route-list overview, see `ENDPOINTS.md`.
   "title": "string",
   "description": "string",
   "due_date": "datetime",
-  "session_id": "string | null"
+  "allow_late_submission": true,
+  "session_id": "uuid | null"
 }
 ```
 
@@ -954,9 +963,13 @@ For a concise route-list overview, see `ENDPOINTS.md`.
 ```json
 {
   "message": "string",
-  "task": { "id": "string", "title": "string", "due_date": "datetime" }
+  "task": { "...": "same shape as create response task object" }
 }
 ```
+
+> Only usable while `status = draft`. `allow_late_submission` is the only field editable regardless of task status.
+
+**Error cases:** `409` if task is `published`/`closed` and body contains `title`, `description`, `due_date`, or `session_id`.
 </details>
 
 <details>
@@ -964,14 +977,52 @@ For a concise route-list overview, see `ENDPOINTS.md`.
 
 **Path Parameters:** `offering_id`, `task_id`
 
-Note: Deleting a task will also permanently delete all associated student submissions and grades.
+> Only usable while `status = draft`. Published tasks cannot be deleted.
+
+**Response:**
+```json
+{ "message": "string" }
+```
+
+**Error cases:** `409` if task is not `draft`.
+</details>
+
+<details>
+<summary><strong>POST /lecturer/courses/{offering_id}/tasks/{task_id}/publish</strong> — Publish task <em>[NEW]</em></summary>
+
+**Path Parameters:** `offering_id`, `task_id`
+
+**Request Body:** none
+
+**Preconditions:** `status = draft`, `due_date` set, ≥1 main question, every main question has ≥1 sub-question.
 
 **Response:**
 ```json
 {
-  "message": "string"
+  "message": "string",
+  "task": { "id": "uuid", "status": "published", "published_at": "datetime" }
 }
 ```
+
+**Error cases:** `409` not draft · `422` missing due_date / no questions / question missing sub-questions.
+</details>
+
+<details>
+<summary><strong>PATCH /lecturer/courses/{offering_id}/tasks/{task_id}/ai-grading</strong> — Enable/Disable AI grading</summary>
+
+**Path Parameters:** `offering_id`, `task_id`
+
+**Request Body:**
+```json
+{ "enabled": true }
+```
+
+**Response:**
+```json
+{ "message": "string", "ai_grading": true }
+```
+
+> Usable at any task status. If no marking guide is active and `enabled = true`, the frontend should prompt the teacher to create/activate one.
 </details>
 
 <details>
@@ -983,19 +1034,23 @@ Note: Deleting a task will also permanently delete all associated student submis
 ```json
 {
   "text": "string",
-  "type": "mcq | free_text | document_upload",
   "score": 0,
-  "options": ["string"]   // required only for mcq
+  "parent_question_id": "uuid | null"
 }
 ```
+
+> `parent_question_id = null` → creates a main question (Q1, Q2, ...).  
+> `parent_question_id = <uuid>` → creates a sub-question under that main question (1.1, 1.2, ...).
 
 **Response:**
 ```json
 {
   "message": "string",
-  "question": { "id": "string", "text": "string", "type": "string", "score": 0 }
+  "question": { "id": "uuid", "task_id": "uuid", "parent_question_id": "uuid | null", "text": "string", "score": 0 }
 }
 ```
+
+**Error cases:** `409` if task is not `draft`.
 </details>
 
 <details>
@@ -1005,20 +1060,15 @@ Note: Deleting a task will also permanently delete all associated student submis
 
 **Request Body (all optional):**
 ```json
-{
-  "text": "string",
-  "score": 0,
-  "options": ["string"]
-}
+{ "text": "string", "score": 0 }
 ```
 
 **Response:**
 ```json
-{
-  "message": "string",
-  "question": { "id": "string", "text": "string", "score": 0 }
-}
+{ "message": "string", "question": { "id": "uuid", "text": "string", "score": 0 } }
 ```
+
+**Error cases:** `409` if task is not `draft`.
 </details>
 
 <details>
@@ -1028,64 +1078,133 @@ Note: Deleting a task will also permanently delete all associated student submis
 
 **Response:**
 ```json
-{
-  "message": "string"
-}
+{ "message": "string" }
 ```
+
+**Error cases:** `409` if task is not `draft`.
 </details>
 
 <details>
-<summary><strong>POST /lecturer/courses/{offering_id}/tasks/{task_id}/marking-guide</strong> — Upload marking guide</summary>
-
-**Path Parameters:** `offering_id`, `task_id`  
-**Body (multipart):** `markingGuide` (file)
-
-**Response:**
-```json
-{
-  "message": "string",
-  "marking_guide_url": "string"
-}
-```
-</details>
-
-<details>
-<summary><strong>PATCH /lecturer/courses/{offering_id}/tasks/{task_id}/ai-grading</strong> — Enable/Disable AI grading</summary>
+<summary><strong>POST /lecturer/courses/{offering_id}/tasks/{task_id}/questions/generate</strong> — AI-generate questions (preview) <em>[NEW]</em></summary>
 
 **Path Parameters:** `offering_id`, `task_id`
 
-**Request Body:**
+**Request Body** (exactly one of):
 ```json
-{
-  "enabled": true
-}
+{ "source_text": "string" }
+```
+```json
+{ "file_url": "string" }
 ```
 
 **Response:**
 ```json
 {
-  "message": "string",
-  "ai_grading": true
+  "questions": [
+    {
+      "text": "string",
+      "score": 0,
+      "sub_questions": [ { "text": "string", "score": 0 } ]
+    }
+  ]
 }
 ```
+
+> Preview only — **not persisted**. Teacher edits in the UI, then saves each block via the create-question endpoint.
+
+**Error cases:** `422` both/neither source provided · `422` file parse failure. Task must be `draft`.
+</details>
+
+<details>
+<summary><strong>POST /lecturer/courses/{offering_id}/tasks/{task_id}/marking-guides</strong> — Create marking guide version <em>[NEW]</em></summary>
+
+**Path Parameters:** `offering_id`, `task_id`
+
+**Request Body — upload path:**
+```json
+{ "file_url": "string" }
+```
+
+**Request Body — manual path:**
+```json
+{
+  "sub_answers": [
+    { "sub_question_id": "uuid", "sample_answer": "string", "marking_note": "string" }
+  ]
+}
+```
+
+**Response `201`:**
+```json
+{
+  "message": "string",
+  "marking_guide": {
+    "id": "uuid",
+    "task_id": "uuid",
+    "file_url": "string | null",
+    "parsed_json": {},
+    "status": "pending_preview",
+    "created_at": "datetime"
+  }
+}
+```
+
+> Guide is created but **not activated automatically**. Teacher reviews the parsed content, then calls the activate endpoint. Guides are immutable once created.
+
+**Error cases:** `422` parse failure (returns partial `parsed_json` + `needs_review: true`).
+</details>
+
+<details>
+<summary><strong>GET /lecturer/courses/{offering_id}/tasks/{task_id}/marking-guides</strong> — List marking guide versions <em>[NEW]</em></summary>
+
+**Path Parameters:** `offering_id`, `task_id`
+
+**Response:**
+```json
+{
+  "marking_guides": [
+    { "id": "uuid", "status": "active", "created_at": "datetime" },
+    { "id": "uuid", "status": "archived", "created_at": "datetime" }
+  ]
+}
+```
+</details>
+
+<details>
+<summary><strong>POST /lecturer/courses/{offering_id}/tasks/{task_id}/marking-guides/{guide_id}/activate</strong> — Activate marking guide version <em>[NEW]</em></summary>
+
+**Path Parameters:** `offering_id`, `task_id`, `guide_id`
+
+**Request Body:** none
+
+**Response:**
+```json
+{ "message": "string", "marking_guide": { "id": "uuid", "status": "active" } }
+```
+
+> Sets this guide `active`, archives any prior active guide. Does **not** retroactively change existing grades.
+
+**Error cases:** `404` guide not found · `409` already active.
 </details>
 
 <details>
 <summary><strong>GET /lecturer/courses/{offering_id}/tasks/{task_id}/submissions</strong> — View submissions for a task</summary>
 
 **Path Parameters:** `offering_id`, `task_id`  
-**Query (optional):** `graded` (boolean)
+**Query (optional):** `graded` (boolean), `is_late` (boolean)
 
 **Response:**
 ```json
 {
   "submissions": [
     {
-      "id": "string",
-      "student": { "id": "string", "name": "string" },
+      "id": "uuid",
+      "student_id": "uuid",
+      "student_name": "string",
       "submitted_at": "datetime",
+      "is_late": false,
       "total_score": 0,
-      "grading_status": "ungraded | ai_draft | ai_approved | manually_graded"
+      "grading_status": "ungraded | ai_graded | approved | manually_adjusted"
     }
   ]
 }
@@ -1100,18 +1219,24 @@ Note: Deleting a task will also permanently delete all associated student submis
 **Response:**
 ```json
 {
-  "student": { "id": "string", "name": "string", "matric_num": "string" },
+  "id": "uuid",
+  "task_id": "uuid",
+  "student_id": "uuid",
   "submitted_at": "datetime",
-  "total_score": 0,
-  "grading_status": "ungraded | ai_draft | ai_approved | manually_graded",
-  "answers": [
+  "is_late": false,
+  "grading_status": "ai_graded",
+  "marking_guide_id": "uuid",
+  "total_score": 45,
+  "max_score": 50,
+  "graded_at": "datetime",
+  "breakdown": [
     {
-      "question_id": "string",
-      "question_text": "string",
-      "type": "string",
-      "score": 0,
-      "max_score": 0,
-      // fields vary by type (selectedOption, text, fileUrl, feedback, etc.)
+      "question": "Q1",
+      "total": 10,
+      "max": 20,
+      "sub_scores": [
+        { "sub": "1.1", "ai_score": 3, "real_score": 3, "max": 5 }
+      ]
     }
   ]
 }
@@ -1119,7 +1244,7 @@ Note: Deleting a task will also permanently delete all associated student submis
 </details>
 
 <details>
-<summary><strong>PATCH /lecturer/courses/{offering_id}/tasks/{task_id}/submissions/{submission_id}/grade</strong> — Grade a submission</summary>
+<summary><strong>PATCH /lecturer/courses/{offering_id}/tasks/{task_id}/submissions/{submission_id}/grade</strong> — Manual grade override</summary>
 
 **Path Parameters:** `offering_id`, `task_id`, `submission_id`
 
@@ -1127,42 +1252,49 @@ Note: Deleting a task will also permanently delete all associated student submis
 ```json
 {
   "grades": [
-    {
-      "question_id": "string",
-      "score": 0,
-      "feedback": "string (optional)"
-    }
+    { "sub_question_id": "uuid", "real_score": 4, "feedback": "string (optional)" }
   ]
 }
 ```
 
+> Targets sub-questions. Writing any `real_score` sets `grading_status = manually_adjusted`.
+
+**Response:** same shape as get-submission detail.
+</details>
+
+<details>
+<summary><strong>POST /lecturer/courses/{offering_id}/tasks/{task_id}/submissions/approve-ai-grades</strong> — Approve AI grades (bulk)</summary>
+
+**Path Parameters:** `offering_id`, `task_id`
+
+**Request Body:**
+```json
+{ "submission_ids": ["uuid"] }
+```
+
+> Copies `ai_score → real_score` for every sub-question across the given submissions. Sets `grading_status = approved`.
+
 **Response:**
 ```json
-{
-  "message": "string",
-  "submission": { "id": "string", "total_score": 0, "graded_at": "datetime" }
-}
+{ "message": "string", "approved": 0 }
 ```
 </details>
 
 <details>
-<summary><strong>POST /lecturer/courses/{offering_id}/tasks/{task_id}/submissions/approve-ai-grades</strong> — Approve AI draft grades</summary>
+<summary><strong>POST /lecturer/courses/{offering_id}/tasks/{task_id}/submissions/regrade</strong> — Regrade submissions <em>[NEW]</em></summary>
 
 **Path Parameters:** `offering_id`, `task_id`
 
-**Request Body (optional):**
+**Request Body:**
 ```json
-{
-  "submission_ids": ["string"]
-}
+{ "submission_ids": ["uuid"] }
 ```
+
+> Explicit teacher-triggered re-run of autograding against the **currently active** marking guide. Produces new `ai_score` entries only — `real_score` is untouched until teacher approves again. Returns a background job count.
 
 **Response:**
 ```json
-{
-  "message": "string",
-  "approved": 0
-}
+{ "message": "string", "queued": 0 }
 ```
 </details>
 

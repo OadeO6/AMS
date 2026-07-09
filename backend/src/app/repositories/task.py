@@ -1,4 +1,4 @@
-"""Repositories for Task, Question, Submission, and Answer models."""
+"""Repositories for Task, Question, Submission, MarkingGuide, and SubQuestionGrade models."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from collections.abc import Sequence
 
 from sqlalchemy import and_, select
 
-from app.models.task import Answer, Question, Submission, Task
+from app.models.task import MarkingGuide, Question, Submission, SubQuestionGrade, Task
 from app.repositories.base import BaseRepository
 
 
@@ -17,7 +17,7 @@ class TaskRepository(BaseRepository[Task]):
 
     async def list_by_offering(self, offering_id: uuid.UUID) -> Sequence[Task]:
         result = await self._session.scalars(
-            select(Task).where(Task.offering_id == offering_id).order_by(Task.due_date)
+            select(Task).where(Task.offering_id == offering_id).order_by(Task.created_at)
         )
         return result.all()
 
@@ -27,7 +27,24 @@ class QuestionRepository(BaseRepository[Question]):
         super().__init__(model=Question, session=session)
 
     async def list_by_task(self, task_id: uuid.UUID) -> Sequence[Question]:
+        """Return all questions (main + sub) for a task."""
         result = await self._session.scalars(select(Question).where(Question.task_id == task_id))
+        return result.all()
+
+    async def list_main_questions(self, task_id: uuid.UUID) -> Sequence[Question]:
+        """Return only main questions (parent_question_id IS NULL)."""
+        result = await self._session.scalars(
+            select(Question).where(
+                and_(Question.task_id == task_id, Question.parent_question_id.is_(None))
+            )
+        )
+        return result.all()
+
+    async def list_sub_questions(self, parent_question_id: uuid.UUID) -> Sequence[Question]:
+        """Return sub-questions for a given main question."""
+        result = await self._session.scalars(
+            select(Question).where(Question.parent_question_id == parent_question_id)
+        )
         return result.all()
 
 
@@ -36,13 +53,18 @@ class SubmissionRepository(BaseRepository[Submission]):
         super().__init__(model=Submission, session=session)
 
     async def list_by_task(
-        self, task_id: uuid.UUID, graded: bool | None = None
+        self,
+        task_id: uuid.UUID,
+        graded: bool | None = None,
+        is_late: bool | None = None,
     ) -> Sequence[Submission]:
         query = select(Submission).where(Submission.task_id == task_id)
         if graded is True:
             query = query.where(Submission.grading_status != "ungraded")
         elif graded is False:
             query = query.where(Submission.grading_status == "ungraded")
+        if is_late is not None:
+            query = query.where(Submission.is_late == is_late)
         result = await self._session.scalars(query)
         return result.all()
 
@@ -55,30 +77,68 @@ class SubmissionRepository(BaseRepository[Submission]):
             )
         )
 
-    async def list_ai_draft(self, task_id: uuid.UUID) -> Sequence[Submission]:
+    async def list_ai_graded(self, task_id: uuid.UUID) -> Sequence[Submission]:
+        """Return submissions in ai_graded status (ready for teacher approval)."""
         result = await self._session.scalars(
             select(Submission).where(
-                and_(Submission.task_id == task_id, Submission.grading_status == "ai_draft")
+                and_(Submission.task_id == task_id, Submission.grading_status == "ai_graded")
             )
         )
         return result.all()
 
-
-class AnswerRepository(BaseRepository[Answer]):
-    def __init__(self, session) -> None:
-        super().__init__(model=Answer, session=session)
-
-    async def list_by_submission(self, submission_id: uuid.UUID) -> Sequence[Answer]:
+    async def list_by_ids(self, submission_ids: list[uuid.UUID]) -> Sequence[Submission]:
         result = await self._session.scalars(
-            select(Answer).where(Answer.submission_id == submission_id)
+            select(Submission).where(Submission.id.in_(submission_ids))
+        )
+        return result.all()
+
+
+class MarkingGuideRepository(BaseRepository[MarkingGuide]):
+    def __init__(self, session) -> None:
+        super().__init__(model=MarkingGuide, session=session)
+
+    async def list_by_task(self, task_id: uuid.UUID) -> Sequence[MarkingGuide]:
+        result = await self._session.scalars(
+            select(MarkingGuide)
+            .where(MarkingGuide.task_id == task_id)
+            .order_by(MarkingGuide.created_at.desc())
+        )
+        return result.all()
+
+    async def get_active_for_task(self, task_id: uuid.UUID) -> MarkingGuide | None:
+        return await self._session.scalar(
+            select(MarkingGuide).where(
+                and_(MarkingGuide.task_id == task_id, MarkingGuide.status == "active")
+            )
+        )
+
+
+class SubQuestionGradeRepository(BaseRepository[SubQuestionGrade]):
+    def __init__(self, session) -> None:
+        super().__init__(model=SubQuestionGrade, session=session)
+
+    async def list_by_submission(self, submission_id: uuid.UUID) -> Sequence[SubQuestionGrade]:
+        result = await self._session.scalars(
+            select(SubQuestionGrade).where(SubQuestionGrade.submission_id == submission_id)
         )
         return result.all()
 
     async def get_by_submission_and_question(
         self, submission_id: uuid.UUID, question_id: uuid.UUID
-    ) -> Answer | None:
+    ) -> SubQuestionGrade | None:
         return await self._session.scalar(
-            select(Answer).where(
-                and_(Answer.submission_id == submission_id, Answer.question_id == question_id)
+            select(SubQuestionGrade).where(
+                and_(
+                    SubQuestionGrade.submission_id == submission_id,
+                    SubQuestionGrade.question_id == question_id,
+                )
             )
         )
+
+    async def list_by_submission_ids(
+        self, submission_ids: list[uuid.UUID]
+    ) -> Sequence[SubQuestionGrade]:
+        result = await self._session.scalars(
+            select(SubQuestionGrade).where(SubQuestionGrade.submission_id.in_(submission_ids))
+        )
+        return result.all()
