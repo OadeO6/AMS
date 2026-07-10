@@ -23,7 +23,11 @@ Rules:
 - Do NOT generate your own questions or change the wording of the questions.
 - Do NOT add new questions or remove any questions present in the material.
 - Each main question must have sub-questions as they appear in the source.
-- EVERY main question MUST have at least one sub-question. If the source material only has a single flat question (e.g. Question 1), you MUST extract it as a main question (Q1) and create a sub-question (Q1.1) containing the actual text and score.
+- EVERY main question MUST have at least one sub-question. If the source material is a flat list of questions (e.g. 1, 2, 3...) with NO sub-questions:
+  - Do NOT group multiple questions together into a single main question.
+  - Extract each flat question as its own separate Main Question.
+  - Set the Main Question text to the exact text of the question.
+  - Create exactly ONE sub-question for it (e.g., 1.1) and set its text to be exactly the same as the Main Question text.
 - `number` fields are 1-indexed integers.
 - Extract scores if present; if not explicit, infer them as positive floats summing to the parent score.
 """
@@ -32,7 +36,11 @@ MARKING_GUIDE_SYSTEM_PROMPT = """
 You are an experienced academic marker and extraction assistant. Parse the provided marking guide document and extract the structured rubric exactly as it appears. Follow the JSON schema exactly.
 Rules:
 - Preserve the exact question and sub-question numbering and wording from the source document.
-- EVERY main question MUST have at least one sub-question. If the source material only has a single flat question (e.g. Question 1), you MUST extract it as a main question (Q1) and create a sub-question (Q1.1) containing the actual sample answer and marking note.
+- EVERY main question MUST have at least one sub-question. If the source material is a flat list of questions (e.g. 1, 2, 3...) with NO sub-questions:
+  - Do NOT group multiple questions together.
+  - Extract each flat question as its own separate Main Question.
+  - Set the Main Question text to the exact text of the question.
+  - Create exactly ONE sub-question for it (e.g., 1.1) and map the sample answer and marking note to it.
 - Do NOT generate new questions or answers. Extract the provided `sample_answer` and `marking_note`.
 - Scores must be positive floats. Infer from context only if not explicit.
 """
