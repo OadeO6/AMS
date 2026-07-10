@@ -272,7 +272,6 @@ class TaskCreate(BaseModel):
     due_date: datetime | None = None
     allow_late_submission: bool = False
     session_id: uuid.UUID | None = None
-    creation_mode: TaskCreationMode = TaskCreationMode.manual
 
 
 class TaskUpdate(BaseModel):
@@ -396,6 +395,7 @@ class SubQuestionGradeResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+    sub_question_id: uuid.UUID
     sub: str       # Label e.g. "Q1.1" — computed by service from question ordering
     ai_score: float | None
     real_score: float | None

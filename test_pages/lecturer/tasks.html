@@ -3,84 +3,295 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AMS — Course Tasks</title>
+    <title>AMS — Lecturer Tasks</title>
     <link rel="stylesheet" href="../shared/style.css">
     <style>
-        .list-item {
-            background: var(--surface2);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            padding: 12px;
-            margin-bottom: 8px;
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-        }
+        .list-item { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; margin-bottom: 8px; }
+        .list-item-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 4px; }
         .list-item-meta { font-size: 0.8rem; color: var(--text-dim); }
-        .list-item-content { font-size: 0.9rem; padding-top: 8px; border-top: 1px dashed var(--border); }
+        .actions-row { display: flex; gap: 8px; margin-top: 10px; }
+        
+        /* Tree Editor Styles */
+        .q-tree { margin-top: 10px; }
+        .q-node { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; margin-bottom: 10px; }
+        .q-node-head { font-weight: 600; display: flex; justify-content: space-between; }
+        .sq-list { margin-top: 8px; padding-left: 14px; border-left: 2px solid var(--border-hl); }
+        .sq-node { background: var(--surface); padding: 8px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: 4px; font-size: 0.85rem; }
+        
+        .json-editor { width: 100%; height: 300px; font-family: var(--mono); font-size: 0.75rem; background: var(--bg); color: var(--text); padding: 10px; border: 1px solid var(--border); border-radius: 4px; }
+        
+        /* Table Styles */
+        .data-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+        .data-table th, .data-table td { padding: 8px; border-bottom: 1px solid var(--border); text-align: left; }
+        .data-table tr:hover { background: var(--surface2); }
+        .data-table th { color: var(--text-dim); font-weight: 500; }
+        
+        .grading-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 12px; margin-top: 10px; }
+        .grade-input { width: 60px !important; padding: 4px !important; }
     </style>
 </head>
 <body>
-    <header class="old-header" style="display:none"><span class="current">Tasks & Submissions</span></header>
+    <header class="old-header" style="display:none"><span class="current">Tasks & Grading</span></header>
 
     <main>
         <section class="page-content" id="content">
             <a href="index.html" class="back-link">← Back to Lecturer Console</a>
-            <h1>📝 Tasks & Submissions</h1>
-            <p class="subtitle">Create tasks and view student submissions for your course offerings.</p>
+            <h1 id="page-title">📝 Tasks & Grading</h1>
+            <p class="subtitle" id="page-subtitle">Manage tasks, create marking guides, and grade submissions.</p>
 
-            <div id="auth-warn" class="alert warn hidden">
-                You must log in as an Authorized Lecturer to use this page.
-            </div>
+            <div id="auth-warn" class="alert warn hidden">You must log in as an Authorized Lecturer.</div>
 
             <div id="lecturer-content" class="hidden">
-                <div class="section">
-                    <h3>1 — Select Course Offering</h3>
-                    <div class="row row-auto">
-                        <select id="course-sel" style="flex:1"><option value="">— Load courses first —</option></select>
-                        <button class="btn btn-sm btn-ghost" onclick="loadMyCourses()">↻</button>
-                    </div>
-                </div>
-
-                <div id="main-section" style="display:none">
+                
+                <!-- ══════ VIEW A: DASHBOARD ══════ -->
+                <div id="view-dashboard">
                     <div class="section">
-                        <h3>2 — Create Task</h3>
-                        <div class="section-box">
+                        <h3>1 — Select Course</h3>
+                        <div class="row row-auto">
+                            <select id="course-sel" style="flex:1"><option value="">— Load courses first —</option></select>
+                            <button class="btn btn-sm btn-ghost" onclick="loadMyCourses()">↻</button>
+                        </div>
+                    </div>
+
+                    <div id="tasks-section" class="section hidden">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-end; border-bottom:1px solid var(--border); padding-bottom:5px; margin-bottom:10px;">
+                            <h3 style="border:none; margin:0; padding:0;">2 — Tasks List</h3>
+                            <button class="btn btn-sm btn-ghost" onclick="loadTasks()">↻ Refresh</button>
+                        </div>
+                        <div id="tasks-list"></div>
+
+                        <div class="section-box mt" style="border-style:dashed;">
+                            <h3 style="border:none; margin-bottom:10px;">Create New Task (Draft)</h3>
                             <div class="field">
-                                <label>Task Title</label>
-                                <input type="text" id="task-title" spellcheck="false" placeholder="e.g. Midterm Assignment">
+                                <label>Title</label>
+                                <input type="text" id="new-task-title" placeholder="e.g. Final Assignment">
                             </div>
                             <div class="field">
-                                <label>Description (Optional)</label>
-                                <textarea id="task-desc" rows="3" placeholder="Provide instructions for the task..." style="width: 100%; padding: 8px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text);"></textarea>
+                                <label>Description</label>
+                                <textarea id="new-task-desc" rows="2" placeholder="Optional description"></textarea>
                             </div>
                             <div class="row row-2">
                                 <div class="field">
-                                    <label>Max Score (Optional)</label>
-                                    <input type="number" id="task-score" placeholder="e.g. 100">
+                                    <label>Due Date (Optional initially)</label>
+                                    <input type="datetime-local" id="new-task-due">
                                 </div>
-                                <div class="field">
-                                    <label>Due Date (Optional)</label>
-                                    <input type="datetime-local" id="task-due">
+                                <div class="field" style="display:flex; align-items:center; gap:8px; margin-top:20px;">
+                                    <input type="checkbox" id="new-task-late"> 
+                                    <label style="margin:0; text-transform:none;">Allow Late Submissions</label>
                                 </div>
                             </div>
-                            
-                            <button id="btn-create" class="btn" style="margin-top: 16px;" onclick="createTask()">Create Task</button>
-                            <pre id="create-out" class="output hidden"></pre>
+                            <button class="btn mt" id="btn-create-task" onclick="createTask()">Create Task</button>
+                            <pre id="out-create-task" class="output"></pre>
+                        </div>
+                    </div>
+                </div>
+
+
+                <!-- ══════ VIEW B: EDITOR ══════ -->
+                <div id="view-editor" class="hidden">
+                    <div class="section">
+                        <button class="btn btn-sm btn-ghost mb" onclick="showDashboard()">← Back to Dashboard</button>
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <h2>Editing Task: <span id="ed-title" style="color:var(--text)"></span></h2>
+                            <span id="ed-status" class="badge"></span>
                         </div>
                     </div>
 
-                    <div class="section">
-                        <h3>3 — Existing Tasks</h3>
-                        <div class="row row-auto" style="margin-bottom:12px">
-                            <button class="btn btn-sm btn-ghost" onclick="loadTasks()">↻ Refresh List</button>
+                    <div class="tab-row mt">
+                        <div class="tab active" onclick="switchEditorTab('details')" id="tab-btn-details">Details</div>
+                        <div class="tab" onclick="switchEditorTab('questions')" id="tab-btn-questions">Questions</div>
+                        <div class="tab" onclick="switchEditorTab('guide')" id="tab-btn-guide">Marking Guide</div>
+                        <div class="tab" onclick="switchEditorTab('settings')" id="tab-btn-settings">Settings & Publish</div>
+                    </div>
+
+                    <!-- Details Tab -->
+                    <div id="tab-details" class="section-box">
+                        <div class="field"><label>Title</label><input type="text" id="ed-title-in"></div>
+                        <div class="field"><label>Description</label><textarea id="ed-desc-in" rows="3"></textarea></div>
+                        <div class="field"><label>Due Date</label><input type="datetime-local" id="ed-due-in"></div>
+                        <button class="btn mt" onclick="updateTaskDetails()">Save Details</button>
+                        <pre id="out-ed-details" class="output"></pre>
+                    </div>
+
+                    <!-- Questions Tab -->
+                    <div id="tab-questions" class="hidden">
+                        <div class="section-box">
+                            <h3 style="border:none">Current Questions</h3>
+                            <div id="q-tree-view" class="q-tree">Loading...</div>
                         </div>
-                        <div id="tasks-list" class="empty">
-                            <p>Loading tasks...</p>
+
+                        <div class="section-box mt">
+                            <h3 style="border:none">Replace Questions (Manual JSON)</h3>
+                            <p class="subtitle" style="margin-bottom:8px">Use PUT to atomically replace the full question set.</p>
+                            <textarea id="q-json-editor" class="json-editor"></textarea>
+                            <button class="btn mt" onclick="replaceQuestionsManual()">Replace Questions</button>
+                            <pre id="out-q-manual" class="output"></pre>
                         </div>
-                        <pre id="action-out" class="output hidden"></pre>
+
+                        <div class="section-box mt">
+                            <h3 style="border:none">AI Question Generator</h3>
+                            <div class="row row-2">
+                                <div class="field">
+                                    <label>Creation Mode</label>
+                                    <select id="q-ai-mode" onchange="toggleQAIInputs()">
+                                        <option value="from_text">from_text (Raw Text)</option>
+                                        <option value="from_document">from_document (File URL)</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div id="q-ai-text-box" class="field mt">
+                                <label>Source Text</label>
+                                <textarea id="q-ai-text" rows="4" placeholder="Paste syllabus or topic here..."></textarea>
+                            </div>
+                            <div id="q-ai-file-box" class="field mt hidden">
+                                <label>File URL</label>
+                                <input type="file" id="q-ai-file">
+                                <span class="hint" style="font-size:0.7rem; color:var(--text-dim)">Note: File upload not fully implemented here; mock a URL if needed.</span>
+                            </div>
+                            <div class="actions-row">
+                                <button class="btn" id="btn-q-generate" onclick="generateQuestions()">Generate Preview</button>
+                                <button class="btn btn-secondary hidden" id="btn-q-save-preview" onclick="saveGeneratedQuestions()">Accept & Save to Task</button>
+                            </div>
+                            <pre id="out-q-ai" class="output"></pre>
+                        </div>
+                    </div>
+
+                    <!-- Marking Guide Tab -->
+                    <div id="tab-guide" class="hidden">
+                        <div class="section-box">
+                            <h3 style="border:none">Active Marking Guide</h3>
+                            <div id="mg-view">Loading...</div>
+                            <button class="btn btn-sm btn-danger mt" onclick="deleteMarkingGuide()">Delete Guide</button>
+                            <pre id="out-mg-delete" class="output"></pre>
+                        </div>
+
+                        <div class="section-box mt">
+                            <h3 style="border:none">Create/Replace Marking Guide</h3>
+                            <div class="field mt">
+                                <label>Creation Mode</label>
+                                <select id="mg-mode" onchange="toggleMGInputs()">
+                                    <option value="manual">manual (JSON payload)</option>
+                                    <option value="from_text">from_text (AI Parsed)</option>
+                                    <option value="from_document">from_document (AI Parsed URL)</option>
+                                </select>
+                            </div>
+                            
+                            <div id="mg-input-manual" class="field mt">
+                                <label>Questions JSON Array</label>
+                                <textarea id="mg-val-manual" class="json-editor"></textarea>
+                            </div>
+                            <div id="mg-input-text" class="field mt hidden">
+                                <label>Raw Rubric Text</label>
+                                <textarea id="mg-val-text" rows="5" placeholder="Paste grading rubric..."></textarea>
+                            </div>
+                            <div id="mg-input-doc" class="field mt hidden">
+                                <label>File URL</label>
+                                <input type="file" id="mg-val-doc">
+                            </div>
+
+                            <button class="btn mt" id="btn-mg-create" onclick="createMarkingGuide()">Set Marking Guide</button>
+                            <pre id="out-mg-create" class="output"></pre>
+                        </div>
+                    </div>
+
+                    <!-- Settings & Publish Tab -->
+                    <div id="tab-settings" class="hidden">
+                        <div class="section-box">
+                            <h3 style="border:none">Toggles</h3>
+                            <div class="actions-row" style="align-items:center">
+                                <button class="btn btn-secondary" onclick="toggleLateSubmission()">Toggle Late Submissions</button>
+                                <span id="st-late-val" class="badge"></span>
+                            </div>
+                            <div class="actions-row mt" style="align-items:center">
+                                <button class="btn btn-secondary" onclick="toggleAIGrading()">Toggle AI Grading</button>
+                                <span id="st-ai-val" class="badge"></span>
+                            </div>
+                            <pre id="out-st-toggles" class="output"></pre>
+                        </div>
+
+                        <div class="section-box mt" style="border-color:var(--accent);">
+                            <h3 style="border:none; color:var(--accent);">Publish Task</h3>
+                            <p class="subtitle" style="margin-bottom:8px">Publishing makes the task visible to students and locks editing of questions.</p>
+                            <ul style="font-size:0.8rem; margin-bottom:12px; padding-left:20px; color:var(--text-dim)">
+                                <li id="chk-due">Due date set?</li>
+                                <li id="chk-qs">Has questions?</li>
+                                <li id="chk-mg">Has marking guide? (Optional)</li>
+                            </ul>
+                            <button class="btn btn-accent" style="background:var(--accent); color:#000;" onclick="publishTask()">Publish Task</button>
+                            <pre id="out-st-publish" class="output"></pre>
+                        </div>
                     </div>
                 </div>
+
+
+                <!-- ══════ VIEW C: SUBMISSIONS ══════ -->
+                <div id="view-submissions" class="hidden">
+                    <div class="section">
+                        <div style="display:flex; justify-content:space-between; align-items:center;" class="mb">
+                            <button class="btn btn-sm btn-ghost" onclick="showDashboard()">← Back to Dashboard</button>
+                            <span id="sub-task-badge" class="badge"></span>
+                        </div>
+                        <h2>Submissions for: <span id="sub-task-title" style="color:var(--text)"></span></h2>
+                    </div>
+
+                    <div class="section-box">
+                        <div class="row row-3" style="align-items:end; margin-bottom:12px;">
+                            <div class="field">
+                                <label>Grading Filter</label>
+                                <select id="sub-filter-graded">
+                                    <option value="">All</option>
+                                    <option value="true">Graded (approved/adjusted)</option>
+                                    <option value="false">Ungraded / AI Graded (unapproved)</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label>Late Filter</label>
+                                <select id="sub-filter-late">
+                                    <option value="">All</option>
+                                    <option value="true">Late Only</option>
+                                    <option value="false">On Time Only</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <button class="btn btn-secondary" onclick="loadSubmissions()">Filter</button>
+                            </div>
+                        </div>
+
+                        <div class="actions-row mb" style="padding-bottom:12px; border-bottom:1px solid var(--border)">
+                            <button class="btn btn-sm" onclick="approveSelectedAI()">Approve AI Grades (Selected)</button>
+                            <button class="btn btn-sm btn-secondary" onclick="regradeSelected()">Regrade (Selected)</button>
+                        </div>
+                        <pre id="out-sub-bulk" class="output"></pre>
+
+                        <table class="data-table" id="sub-table">
+                            <thead>
+                                <tr>
+                                    <th style="width:30px"><input type="checkbox" onchange="toggleAllSubs(this.checked)"></th>
+                                    <th>Student</th>
+                                    <th>Submitted</th>
+                                    <th>Status</th>
+                                    <th>Score</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="sub-tbody">
+                                <tr><td colspan="6" class="empty">Loading...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Grading Panel (opens when viewing a specific submission) -->
+                    <div id="grading-panel" class="grading-panel hidden">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                            <h3 style="border:none;margin:0;padding:0;">Grading Review: <span id="gp-student"></span></h3>
+                            <button class="btn btn-sm btn-ghost" onclick="closeGradingPanel()">✕ Close</button>
+                        </div>
+                        <pre id="out-gp" class="output"></pre>
+                        <div id="gp-content"></div>
+                    </div>
+
+                </div>
+
             </div>
         </section>
     </main>
@@ -89,6 +300,12 @@
     <script src="../shared/api.js"></script>
     <script src="../shared/auth.js"></script>
     <script>
+        let currentCourseId = null;
+        let currentTask = null;
+        let generatedQuestionsPreview = null; // Stores AI preview for saving
+        let currentSubmissionId = null;
+
+        // --- AUTH & INIT ---
         function checkAuth() {
             const a = auth.getActiveRole();
             const isLecturer = a && a.role === 'lecturer';
@@ -96,143 +313,474 @@
             document.getElementById('lecturer-content').classList.toggle('hidden', !isLecturer);
             if (isLecturer) loadMyCourses();
         }
-        
         window.addEventListener('roleChanged', checkAuth);
         if (auth.getActiveRole()) checkAuth();
 
         document.getElementById('course-sel').addEventListener('change', (e) => {
-            if (e.target.value) {
-                document.getElementById('main-section').style.display = 'block';
+            currentCourseId = e.target.value;
+            if (currentCourseId) {
+                document.getElementById('tasks-section').classList.remove('hidden');
+                showDashboard();
                 loadTasks();
             } else {
-                document.getElementById('main-section').style.display = 'none';
+                document.getElementById('tasks-section').classList.add('hidden');
             }
         });
 
+        // --- NAVIGATION ---
+        function showView(viewId) {
+            ['view-dashboard', 'view-editor', 'view-submissions'].forEach(id => {
+                document.getElementById(id).classList.toggle('hidden', id !== viewId);
+            });
+        }
+        function showDashboard() { showView('view-dashboard'); loadTasks(); }
+        
+        function switchEditorTab(tabName) {
+            ['details', 'questions', 'guide', 'settings'].forEach(t => {
+                document.getElementById('tab-' + t).classList.toggle('hidden', t !== tabName);
+                document.getElementById('tab-btn-' + t).classList.toggle('active', t === tabName);
+            });
+        }
+
+        // --- VIEW A: DASHBOARD ---
         async function loadMyCourses() {
             const sel = document.getElementById('course-sel');
             sel.innerHTML = '<option value="">— Loading... —</option>';
             try {
                 const res = await api.get('/lecturer/courses');
                 if (!res.courses || res.courses.length === 0) {
-                    sel.innerHTML = '<option value="">— You have no assigned courses —</option>';
+                    sel.innerHTML = '<option value="">— No courses —</option>';
                     return;
                 }
                 let opts = '<option value="">— Select a course —</option>';
-                for (const c of res.courses) {
-                    opts += `<option value="${c.id}">${c.title} (${c.code})</option>`;
-                }
+                for (const c of res.courses) opts += `<option value="${c.id}">${c.title} (${c.code})</option>`;
                 sel.innerHTML = opts;
-            } catch (e) {
-                sel.innerHTML = '<option value="">— Error loading —</option>';
-            }
+            } catch (e) { sel.innerHTML = '<option value="">— Error loading —</option>'; }
         }
 
         async function loadTasks() {
-            const courseId = document.getElementById('course-sel').value;
-            if (!courseId) return;
-
+            if (!currentCourseId) return;
             const list = document.getElementById('tasks-list');
-            list.innerHTML = '<p>Loading...</p>';
-            list.className = '';
-            
+            list.innerHTML = '<p class="empty">Loading tasks...</p>';
             try {
-                const res = await api.get(`/lecturer/courses/${courseId}/tasks`);
+                const res = await api.get(`/lecturer/courses/${currentCourseId}/tasks`);
                 if (!res.tasks || res.tasks.length === 0) {
-                    list.innerHTML = '<p>No tasks created yet.</p>';
-                    list.className = 'empty';
+                    list.innerHTML = '<p class="empty">No tasks found.</p>';
                     return;
                 }
-
                 let html = '';
                 for (const t of res.tasks) {
+                    let badgeClass = t.status === 'published' ? 'student' : (t.status === 'closed' ? 'admin' : 'hod');
                     html += `
                         <div class="list-item">
-                            <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-                                <div>
-                                    <div style="font-weight:600">${t.title}</div>
-                                    <div class="list-item-meta">
-                                        Max Score: ${t.max_score || 'N/A'} • 
-                                        Due: ${t.due_date ? new Date(t.due_date).toLocaleString() : 'No Due Date'}
-                                    </div>
-                                </div>
-                                <div style="display: flex; gap: 8px;">
-                                    <button class="btn btn-sm btn-danger" onclick="deleteTask('${t.id}')">Delete</button>
-                                </div>
+                            <div class="list-item-head">
+                                <strong>${t.title}</strong>
+                                <span class="badge ${badgeClass}">${t.status}</span>
                             </div>
-                            <div class="list-item-content">
-                                ${t.description ? t.description.replace(/\n/g, '<br>') : '<span style="color:var(--text-dim);font-style:italic;">No description provided.</span>'}
+                            <div class="list-item-meta">
+                                Due: ${t.due_date ? new Date(t.due_date).toLocaleString() : 'Not set'} • 
+                                Questions: ${t.question_count} • Score: ${t.total_score}
+                            </div>
+                            <div class="actions-row">
+                                ${t.status === 'draft' 
+                                    ? `<button class="btn btn-sm" onclick="openEditor('${t.id}')">Edit Task</button>
+                                       <button class="btn btn-sm btn-danger" onclick="deleteTask('${t.id}')">Delete</button>`
+                                    : `<button class="btn btn-sm btn-secondary" onclick="openSubmissions('${t.id}', '${t.title}', '${t.status}')">View Submissions</button>`
+                                }
                             </div>
                         </div>
                     `;
                 }
                 list.innerHTML = html;
-            } catch (e) {
-                list.innerHTML = `<p style="color:var(--red)">Error: ${e.data ? e.data.detail || e.message : e.message}</p>`;
-            }
+            } catch (e) { list.innerHTML = `<p class="empty error">Error: ${e.message}</p>`; }
         }
 
         async function createTask() {
-            const courseId = document.getElementById('course-sel').value;
-            const title = document.getElementById('task-title').value.trim();
-            const desc = document.getElementById('task-desc').value.trim();
-            const scoreRaw = document.getElementById('task-score').value;
-            const dueRaw = document.getElementById('task-due').value;
-
-            const btn = document.getElementById('btn-create');
-            const out = document.getElementById('create-out');
-
-            if (!title) return alert("Task Title is required.");
-
-            const payload = { title };
+            const btn = document.getElementById('btn-create-task');
+            const title = document.getElementById('new-task-title').value.trim();
+            const desc = document.getElementById('new-task-desc').value.trim();
+            const due = document.getElementById('new-task-due').value;
+            const late = document.getElementById('new-task-late').checked;
+            
+            if (!title) return alert("Title required");
+            const payload = { title, allow_late_submission: late };
             if (desc) payload.description = desc;
-            if (scoreRaw) payload.max_score = parseFloat(scoreRaw);
-            if (dueRaw) {
-                // Input date needs to be converted to ISO string
-                const d = new Date(dueRaw);
-                payload.due_date = d.toISOString();
-            }
+            if (due) payload.due_date = new Date(due).toISOString();
 
             btn.disabled = true;
-            btn.textContent = 'Creating...';
             try {
-                const res = await api.post(`/lecturer/courses/${courseId}/tasks`, payload);
-                out.classList.remove('hidden');
-                setOutput('create-out', res);
-                showToast('Task created!', 'success');
-                
-                // Clear form
-                document.getElementById('task-title').value = '';
-                document.getElementById('task-desc').value = '';
-                document.getElementById('task-score').value = '';
-                document.getElementById('task-due').value = '';
-                
+                const res = await api.post(`/lecturer/courses/${currentCourseId}/tasks`, payload);
+                setOutput('out-create-task', res);
+                showToast("Task created");
                 loadTasks();
-            } catch (e) {
-                out.classList.remove('hidden');
-                setOutput('create-out', e.data || e.message, true);
-            } finally {
-                btn.disabled = false;
-                btn.textContent = 'Create Task';
-            }
+            } catch (e) { setOutput('out-create-task', e.data || e.message, true); }
+            finally { btn.disabled = false; }
         }
 
         async function deleteTask(taskId) {
-            if (!confirm("Are you sure you want to delete this task? All student submissions will also be deleted!")) return;
-            const courseId = document.getElementById('course-sel').value;
-            const out = document.getElementById('action-out');
-            
+            if (!confirm("Delete draft task?")) return;
             try {
-                const res = await api.del(`/lecturer/courses/${courseId}/tasks/${taskId}`);
-                out.classList.remove('hidden');
-                setOutput('action-out', res);
-                showToast('Task deleted.', 'success');
+                await api.del(`/lecturer/courses/${currentCourseId}/tasks/${taskId}`);
+                showToast("Deleted", "success");
                 loadTasks();
+            } catch (e) { alert("Error deleting: " + e.message); }
+        }
+
+        // --- VIEW B: EDITOR ---
+        async function openEditor(taskId) {
+            showView('view-editor');
+            switchEditorTab('details');
+            document.querySelectorAll('.output').forEach(e => e.classList.add('hidden'));
+            document.getElementById('ed-title').textContent = "Loading...";
+            currentTask = null;
+            await reloadCurrentTask(taskId);
+        }
+
+        async function reloadCurrentTask(taskId = currentTask?.id) {
+            try {
+                const res = await api.get(`/lecturer/courses/${currentCourseId}/tasks/${taskId}`);
+                currentTask = res;
+                populateEditorFields();
             } catch (e) {
-                out.classList.remove('hidden');
-                setOutput('action-out', e.data || e.message, true);
+                document.getElementById('ed-title').textContent = "Error loading task";
+                console.error(e);
             }
         }
+
+        function populateEditorFields() {
+            const t = currentTask;
+            document.getElementById('ed-title').textContent = t.title;
+            document.getElementById('ed-status').textContent = t.status;
+            
+            // Details
+            document.getElementById('ed-title-in').value = t.title;
+            document.getElementById('ed-desc-in').value = t.description || '';
+            document.getElementById('ed-due-in').value = t.due_date ? t.due_date.slice(0,16) : '';
+            
+            // Settings Toggles
+            document.getElementById('st-late-val').textContent = t.allow_late_submission ? 'Yes' : 'No';
+            document.getElementById('st-ai-val').textContent = t.ai_grading ? 'Yes' : 'No';
+            
+            // Publish Checks
+            document.getElementById('chk-due').innerHTML = t.due_date ? '✅ Due date set' : '❌ Missing due date';
+            document.getElementById('chk-qs').innerHTML = t.questions.length > 0 ? `✅ ${t.questions.length} Questions` : '❌ No questions';
+            document.getElementById('chk-mg').innerHTML = t.marking_guide_id ? '✅ Marking guide active' : '⚠️ No marking guide (AI grading will fail)';
+
+            // Render Questions Tree
+            let qHtml = '';
+            if (t.questions.length === 0) qHtml = '<p class="empty" style="padding:10px">No questions.</p>';
+            t.questions.forEach(q => {
+                qHtml += `<div class="q-node">
+                    <div class="q-node-head">Q${q.number}: ${q.text} <span style="font-weight:normal;color:var(--text-dim)">(${q.score} pts)</span></div>
+                    <div class="sq-list">`;
+                q.sub_questions.forEach(sq => {
+                    qHtml += `<div class="sq-node">${q.number}.${sq.number}: ${sq.text} <span style="float:right;color:var(--text-dim)">(${sq.score} pts)</span></div>`;
+                });
+                qHtml += `</div></div>`;
+            });
+            document.getElementById('q-tree-view').innerHTML = qHtml;
+
+            // Prep Manual JSON editor with current questions (stripped of IDs for easy editing)
+            const cleanQs = t.questions.map(q => ({
+                number: q.number, text: q.text,
+                sub_questions: q.sub_questions.map(sq => ({ number: sq.number, text: sq.text, score: sq.score }))
+            }));
+            document.getElementById('q-json-editor').value = JSON.stringify({ questions: cleanQs }, null, 2);
+
+            // Fetch Marking Guide (if active)
+            const mgView = document.getElementById('mg-view');
+            if (!t.marking_guide_id) {
+                mgView.innerHTML = '<p class="empty" style="padding:10px">No active marking guide.</p>';
+            } else {
+                mgView.innerHTML = 'Loading guide...';
+                api.get(`/lecturer/courses/${currentCourseId}/tasks/${t.id}/marking-guide`)
+                   .then(mg => {
+                       mgView.innerHTML = `<pre style="font-family:var(--mono); font-size:0.7rem; max-height:200px; overflow:auto;">${JSON.stringify(mg.questions, null, 2)}</pre>`;
+                   })
+                   .catch(e => mgView.innerHTML = `<p class="error">Failed to load: ${e.message}</p>`);
+            }
+        }
+
+        async function updateTaskDetails() {
+            const payload = {
+                title: document.getElementById('ed-title-in').value,
+                description: document.getElementById('ed-desc-in').value,
+                due_date: document.getElementById('ed-due-in').value ? new Date(document.getElementById('ed-due-in').value).toISOString() : null
+            };
+            try {
+                const res = await api.patch(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}`, payload);
+                setOutput('out-ed-details', res);
+                await reloadCurrentTask();
+            } catch (e) { setOutput('out-ed-details', e.data || e.message, true); }
+        }
+
+        // --- EDITOR: QUESTIONS ---
+        async function replaceQuestionsManual() {
+            try {
+                const payload = JSON.parse(document.getElementById('q-json-editor').value);
+                const res = await api.put(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/questions`, payload);
+                setOutput('out-q-manual', res);
+                showToast("Questions replaced", "success");
+                await reloadCurrentTask();
+            } catch (e) { setOutput('out-q-manual', e.data || e.message, true); }
+        }
+
+        function toggleQAIInputs() {
+            const mode = document.getElementById('q-ai-mode').value;
+            document.getElementById('q-ai-text-box').classList.toggle('hidden', mode !== 'from_text');
+            document.getElementById('q-ai-file-box').classList.toggle('hidden', mode !== 'from_document');
+        }
+
+        async function generateQuestions() {
+            const mode = document.getElementById('q-ai-mode').value;
+            const payload = { creation_mode: mode };
+            const btn = document.getElementById('btn-q-generate');
+            
+            if (mode === 'from_text') {
+                payload.source_text = document.getElementById('q-ai-text').value;
+            } else if (mode === 'from_document') {
+                const fileInput = document.getElementById('q-ai-file');
+                const fileObj = fileInput?.files?.[0];
+                if (!fileObj) return alert("Please select a file first.");
+                
+                btn.disabled = true; btn.textContent = "Uploading...";
+                try {
+                    const fd = new FormData();
+                    fd.append('file', fileObj);
+                    const uploadRes = await api.upload('/upload', fd);
+                    payload.file_url = uploadRes.file_url;
+                } catch (err) {
+                    alert("Failed to upload file");
+                    btn.disabled = false; btn.textContent = "Generate Preview";
+                    return;
+                }
+            }
+
+            btn.disabled = true; btn.textContent = "Generating...";
+            document.getElementById('btn-q-save-preview').classList.add('hidden');
+            try {
+                const res = await api.post(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/questions/generate`, payload);
+                setOutput('out-q-ai', res);
+                generatedQuestionsPreview = res.questions;
+                document.getElementById('btn-q-save-preview').classList.remove('hidden');
+            } catch (e) { setOutput('out-q-ai', e.data || e.message, true); }
+            finally { btn.disabled = false; btn.textContent = "Generate Preview"; }
+        }
+
+        async function saveGeneratedQuestions() {
+            if (!generatedQuestionsPreview) return;
+            try {
+                const res = await api.put(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/questions`, { questions: generatedQuestionsPreview });
+                setOutput('out-q-ai', res);
+                showToast("Saved AI questions to task", "success");
+                document.getElementById('btn-q-save-preview').classList.add('hidden');
+                await reloadCurrentTask();
+            } catch (e) { setOutput('out-q-ai', e.data || e.message, true); }
+        }
+
+        // --- EDITOR: MARKING GUIDE ---
+        function toggleMGInputs() {
+            const mode = document.getElementById('mg-mode').value;
+            document.getElementById('mg-input-manual').classList.toggle('hidden', mode !== 'manual');
+            document.getElementById('mg-input-text').classList.toggle('hidden', mode !== 'from_text');
+            document.getElementById('mg-input-doc').classList.toggle('hidden', mode !== 'from_document');
+        }
+
+        async function createMarkingGuide() {
+            const mode = document.getElementById('mg-mode').value;
+            const payload = { creation_mode: mode };
+            const btn = document.getElementById('btn-mg-create');
+            
+            try {
+                if (mode === 'manual') {
+                    payload.questions = JSON.parse(document.getElementById('mg-val-manual').value);
+                }
+                else if (mode === 'from_text') {
+                    payload.raw_text = document.getElementById('mg-val-text').value;
+                }
+                else if (mode === 'from_document') {
+                    const fileInput = document.getElementById('mg-val-doc');
+                    const fileObj = fileInput?.files?.[0];
+                    if (!fileObj) return alert("Please select a file first.");
+                    
+                    btn.disabled = true; btn.textContent = "Uploading...";
+                    const fd = new FormData();
+                    fd.append('file', fileObj);
+                    const uploadRes = await api.upload('/upload', fd);
+                    payload.file_url = uploadRes.file_url;
+                }
+            } catch (e) { 
+                btn.disabled = false; btn.textContent = "Create Marking Guide";
+                return alert("Invalid input: " + e.message); 
+            }
+
+            btn.disabled = true; btn.textContent = mode === 'manual' ? "Saving..." : "AI Parsing...";
+            try {
+                const res = await api.post(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/marking-guide`, payload);
+                setOutput('out-mg-create', res);
+                showToast("Marking Guide Created");
+                await reloadCurrentTask();
+            } catch (e) { setOutput('out-mg-create', e.data || e.message, true); }
+            finally { btn.disabled = false; btn.textContent = "Set Marking Guide"; }
+        }
+
+        async function deleteMarkingGuide() {
+            if (!confirm("Delete active marking guide?")) return;
+            try {
+                const res = await api.del(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/marking-guide`);
+                setOutput('out-mg-delete', res);
+                await reloadCurrentTask();
+            } catch (e) { setOutput('out-mg-delete', e.data || e.message, true); }
+        }
+
+        // --- EDITOR: SETTINGS ---
+        async function toggleLateSubmission() {
+            try {
+                await api.patch(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/late-submission`, { allow: !currentTask.allow_late_submission });
+                await reloadCurrentTask();
+            } catch (e) { setOutput('out-st-toggles', e.data || e.message, true); }
+        }
+        async function toggleAIGrading() {
+            try {
+                await api.patch(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/ai-grading`, { enabled: !currentTask.ai_grading });
+                await reloadCurrentTask();
+            } catch (e) { setOutput('out-st-toggles', e.data || e.message, true); }
+        }
+        async function publishTask() {
+            if (!confirm("Are you sure? This locks editing!")) return;
+            try {
+                const res = await api.post(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/publish`, {});
+                setOutput('out-st-publish', res);
+                showToast("Task Published!", "success");
+                setTimeout(showDashboard, 1500);
+            } catch (e) { setOutput('out-st-publish', e.data || e.message, true); }
+        }
+
+        // --- VIEW C: SUBMISSIONS ---
+        async function openSubmissions(taskId, title, status) {
+            currentTask = { id: taskId, title: title };
+            document.getElementById('sub-task-title').textContent = title;
+            document.getElementById('sub-task-badge').textContent = status;
+            document.getElementById('grading-panel').classList.add('hidden');
+            showView('view-submissions');
+            loadSubmissions();
+        }
+
+        async function loadSubmissions() {
+            const graded = document.getElementById('sub-filter-graded').value;
+            const late = document.getElementById('sub-filter-late').value;
+            
+            let query = {};
+            if (graded !== "") query.graded = graded === 'true';
+            if (late !== "") query.is_late = late === 'true';
+
+            const tbody = document.getElementById('sub-tbody');
+            tbody.innerHTML = '<tr><td colspan="6" class="empty">Loading...</td></tr>';
+
+            try {
+                const res = await api.get(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/submissions`, query);
+                if (!res.submissions || res.submissions.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="6" class="empty">No submissions match criteria.</td></tr>';
+                    return;
+                }
+                
+                let html = '';
+                res.submissions.forEach(s => {
+                    let stBadge = s.grading_status === 'approved' || s.grading_status === 'manually_adjusted' ? 'accent' : (s.grading_status === 'ai_graded' ? 'blue' : 'student');
+                    html += `<tr>
+                        <td><input type="checkbox" class="sub-cb" value="${s.id}"></td>
+                        <td>${s.student_name} <div style="font-size:0.65rem; color:var(--text-dim)">${s.id}</div></td>
+                        <td>${new Date(s.submitted_at).toLocaleString()} ${s.is_late ? '<span class="badge admin">LATE</span>' : ''}</td>
+                        <td><span class="badge ${stBadge}">${s.grading_status}</span></td>
+                        <td>${s.total_score !== null ? s.total_score : '-'}</td>
+                        <td><button class="btn btn-xs" onclick="openGradingPanel('${s.id}', '${s.student_name.replace(/'/g,"")}')">Grade</button></td>
+                    </tr>`;
+                });
+                tbody.innerHTML = html;
+            } catch (e) {
+                tbody.innerHTML = `<tr><td colspan="6" class="error">Error: ${e.message}</td></tr>`;
+            }
+        }
+
+        function toggleAllSubs(checked) {
+            document.querySelectorAll('.sub-cb').forEach(cb => cb.checked = checked);
+        }
+
+        function getSelectedSubs() {
+            return Array.from(document.querySelectorAll('.sub-cb:checked')).map(cb => cb.value);
+        }
+
+        async function approveSelectedAI() {
+            const ids = getSelectedSubs();
+            if (ids.length === 0) return alert("Select submissions first");
+            try {
+                const res = await api.post(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/submissions/approve-ai-grades`, { submission_ids: ids });
+                setOutput('out-sub-bulk', res);
+                loadSubmissions();
+            } catch (e) { setOutput('out-sub-bulk', e.data || e.message, true); }
+        }
+
+        async function regradeSelected() {
+            const ids = getSelectedSubs();
+            if (ids.length === 0) return alert("Select submissions first");
+            try {
+                const res = await api.post(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/submissions/regrade`, { submission_ids: ids });
+                setOutput('out-sub-bulk', res);
+                loadSubmissions();
+            } catch (e) { setOutput('out-sub-bulk', e.data || e.message, true); }
+        }
+
+        // --- SUBMISSIONS: GRADING PANEL ---
+        async function openGradingPanel(subId, studentName) {
+            currentSubmissionId = subId;
+            document.getElementById('gp-student').textContent = studentName;
+            document.getElementById('grading-panel').classList.remove('hidden');
+            document.getElementById('gp-content').innerHTML = "Loading breakdown...";
+            
+            try {
+                const res = await api.get(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/submissions/${subId}`);
+                let html = `<table class="data-table">
+                    <tr><th>Question</th><th>AI Score</th><th>Real Score</th><th>Max</th><th>Override</th></tr>`;
+                
+                res.breakdown.forEach(b => {
+                    html += `<tr style="background:var(--bg)"><td colspan="5"><strong>${b.question}</strong> (Total: ${b.total}/${b.max})</td></tr>`;
+                    b.sub_scores.forEach(sq => {
+                        html += `<tr>
+                            <td style="padding-left:20px">${sq.sub}</td>
+                            <td>${sq.ai_score !== null ? sq.ai_score : '-'}</td>
+                            <td><strong style="color:var(--accent)">${sq.real_score !== null ? sq.real_score : '-'}</strong></td>
+                            <td>${sq.max}</td>
+                            <td>
+                                <input type="number" id="grade_${sq.sub}" class="grade-input" placeholder="0">
+                                <button class="btn btn-xs btn-secondary" onclick="overrideGrade('${sq.sub_question_id || sq.sub}', 'grade_${sq.sub}')">Set</button>
+                            </td>
+                        </tr>`;
+                    });
+                });
+                html += `</table>`;
+                document.getElementById('gp-content').innerHTML = html;
+            } catch (e) {
+                document.getElementById('gp-content').innerHTML = `<p class="error">Error: ${e.message}</p>`;
+            }
+        }
+
+        function closeGradingPanel() {
+            document.getElementById('grading-panel').classList.add('hidden');
+        }
+
+        async function overrideGrade(subQId, inputId) {
+            const val = document.getElementById(inputId).value;
+            if (!val) return;
+            try {
+                const payload = { grades: [{ sub_question_id: subQId, real_score: parseFloat(val) }] };
+                const res = await api.patch(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/submissions/${currentSubmissionId}/grade`, payload);
+                setOutput('out-gp', res);
+                // Reload panel to reflect changes
+                openGradingPanel(currentSubmissionId, document.getElementById('gp-student').textContent);
+                loadSubmissions(); // Update list row
+            } catch (e) { setOutput('out-gp', e.data || e.message, true); }
+        }
+
     </script>
 </body>
 </html>

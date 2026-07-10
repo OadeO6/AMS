@@ -489,7 +489,7 @@ async def list_submissions(
 
 @router.get(
     "/courses/{offering_id}/tasks/{task_id}/submissions/{submission_id}",
-    response_model=SubmissionResponse,
+    response_model=SubmissionDetailResponse,
 )
 async def get_submission(
     offering_id: uuid.UUID,
@@ -499,7 +499,7 @@ async def get_submission(
     session: DBSession,
 ):
     svc = LecturerService(session)
-    return await svc.get_submission(current_user, offering_id, task_id, submission_id)
+    return await svc.get_submission_detail(current_user, offering_id, task_id, submission_id)
 
 
 @router.patch(

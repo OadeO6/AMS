@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AMS — Student Tasks</title>
+    <link rel="stylesheet" href="../shared/style.css">
+    <style>
+        .task-list { display: flex; flex-direction: column; gap: 8px; }
+        .task-item {
+            background: var(--surface2); border: 1px solid var(--border);
+            border-radius: var(--radius); padding: 12px; cursor: pointer;
+            transition: border-color 0.2s;
+        }
+        .task-item:hover { border-color: var(--accent); }
+        .task-item-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 4px; }
+        .task-meta { font-size: 0.8rem; color: var(--text-dim); }
+        
+        .q-block { margin-top: 16px; background: var(--bg); padding: 12px; border: 1px solid var(--border); border-radius: 4px; }
+        .sq-block { margin-top: 8px; margin-left: 12px; padding: 10px; border-left: 2px solid var(--border-hl); background: var(--surface); }
+        .sq-head { font-weight: 500; font-size: 0.85rem; margin-bottom: 6px; }
+        
+        .ans-field { margin-top: 8px; }
+        .ans-field textarea { height: 60px; }
+        .file-mock { display: flex; gap: 6px; margin-top: 6px; }
+
+        .result-panel { margin-top: 20px; border: 1px solid var(--accent); background: var(--accent-dim); padding: 16px; border-radius: var(--radius); }
+        .result-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.85rem; }
+        .result-table th, .result-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+        .result-table th { color: var(--text-dim); font-weight: 500; }
+        .score-box { font-size: 1.2rem; font-weight: 600; color: var(--accent); margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+    <header class="old-header" style="display:none"><span class="current">Student Tasks</span></header>
+
+    <main>
+        <section class="page-content" id="content">
+            <a href="index.html" class="back-link">← Back to Student Console</a>
+            <h1>✏️ My Tasks</h1>
+            <p class="subtitle">View tasks, submit answers, and check your grades.</p>
+
+            <div id="auth-warn" class="alert warn hidden">You must log in as an Enrolled Student.</div>
+
+            <div id="student-content" class="hidden">
+                
+                <!-- View A: Task List -->
+                <div id="view-list">
+                    <div class="section">
+                        <h3>1 — Select Course</h3>
+                        <div class="row row-auto">
+                            <select id="course-sel" style="flex:1"><option value="">— Load courses first —</option></select>
+                            <button class="btn btn-sm btn-ghost" onclick="loadMyCourses()">↻</button>
+                        </div>
+                    </div>
+
+                    <div id="tasks-section" class="section hidden">
+                        <h3>2 — Available Tasks</h3>
+                        <div id="tasks-list" class="task-list"></div>
+                    </div>
+                </div>
+
+                <!-- View B: Task Detail / Submit -->
+                <div id="view-detail" class="hidden">
+                    <div class="section">
+                        <button class="btn btn-sm btn-ghost" onclick="showView('list')">← Back to List</button>
+                    </div>
+                    <div class="section-box" id="detail-box">
+                        <h2 id="td-title" style="margin-bottom:4px">Loading...</h2>
+                        <div id="td-meta" class="task-meta" style="margin-bottom:12px"></div>
+                        <p id="td-desc" style="white-space:pre-wrap; margin-bottom:20px"></p>
+
+                        <!-- If submitted, show result panel -->
+                        <div id="result-panel" class="result-panel hidden"></div>
+
+                        <!-- Questions & Submission Form -->
+                        <div id="q-container"></div>
+                        
+                        <div id="submit-actions" class="mt hidden">
+                            <button id="btn-submit" class="btn" onclick="submitTask()">Submit Answers</button>
+                            <pre id="submit-out" class="output hidden"></pre>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+    </main>
+
+    <script src="../shared/layout.js"></script>
+    <script src="../shared/api.js"></script>
+    <script src="../shared/auth.js"></script>
+    <script>
+        let currentTask = null;
+
+        function checkAuth() {
+            const a = auth.getActiveRole();
+            const isStudent = a && a.role === 'student';
+            document.getElementById('auth-warn').classList.toggle('hidden', isStudent);
+            document.getElementById('student-content').classList.toggle('hidden', !isStudent);
+            if (isStudent) loadMyCourses();
+        }
+        window.addEventListener('roleChanged', checkAuth);
+        if (auth.getActiveRole()) checkAuth();
+
+        document.getElementById('course-sel').addEventListener('change', (e) => {
+            if (e.target.value) {
+                document.getElementById('tasks-section').classList.remove('hidden');
+                loadTasks();
+            } else {
+                document.getElementById('tasks-section').classList.add('hidden');
+            }
+        });
+
+        function showView(view) {
+            document.getElementById('view-list').classList.toggle('hidden', view !== 'list');
+            document.getElementById('view-detail').classList.toggle('hidden', view !== 'detail');
+        }
+
+        async function loadMyCourses() {
+            const sel = document.getElementById('course-sel');
+            sel.innerHTML = '<option value="">— Loading... —</option>';
+            try {
+                // Assuming student enrolled courses endpoint is /student/courses
+                const res = await api.get('/student/courses');
+                if (!res.courses || res.courses.length === 0) {
+                    sel.innerHTML = '<option value="">— You are not enrolled in any courses —</option>';
+                    return;
+                }
+                let opts = '<option value="">— Select a course —</option>';
+                for (const c of res.courses) {
+                    opts += `<option value="${c.offering_id || c.id}">${c.title} (${c.code})</option>`;
+                }
+                sel.innerHTML = opts;
+            } catch (e) {
+                sel.innerHTML = '<option value="">— Error loading —</option>';
+            }
+        }
+
+        async function loadTasks() {
+            const courseId = document.getElementById('course-sel').value;
+            const list = document.getElementById('tasks-list');
+            list.innerHTML = '<p class="empty">Loading tasks...</p>';
+            
+            try {
+                const res = await api.get(`/student/courses/${courseId}/tasks`);
+                if (!res.tasks || res.tasks.length === 0) {
+                    list.innerHTML = '<p class="empty">No tasks available for this course.</p>';
+                    return;
+                }
+
+                let html = '';
+                for (const t of res.tasks) {
+                    let badgeClass = 'student';
+                    if (t.submission_status === 'submitted' || t.submission_status === 'graded') badgeClass = 'hod';
+                    else if (t.submission_status === 'late') badgeClass = 'admin';
+
+                    html += `
+                        <div class="task-item" onclick="openTask('${t.id}')">
+                            <div class="task-item-head">
+                                <strong style="font-size:1.1rem">${t.title}</strong>
+                                <span class="badge ${badgeClass}">${t.submission_status}</span>
+                            </div>
+                            <div class="task-meta">
+                                Max Score: ${t.max_score || '0'} • 
+                                Due: ${t.due_date ? new Date(t.due_date).toLocaleString() : 'No Due Date'}
+                            </div>
+                            ${t.score !== null && t.score !== undefined ? `<div style="margin-top:6px; color:var(--accent); font-weight:600">Your Score: ${t.score} / ${t.max_score}</div>` : ''}
+                        </div>
+                    `;
+                }
+                list.innerHTML = html;
+            } catch (e) {
+                list.innerHTML = `<p class="empty error">Error: ${e.message}</p>`;
+            }
+        }
+
+        async function openTask(taskId) {
+            const courseId = document.getElementById('course-sel').value;
+            showView('detail');
+            currentTask = null;
+            
+            document.getElementById('td-title').textContent = 'Loading...';
+            document.getElementById('q-container').innerHTML = '';
+            document.getElementById('result-panel').classList.add('hidden');
+            document.getElementById('submit-actions').classList.add('hidden');
+            document.getElementById('submit-out').classList.add('hidden');
+
+            try {
+                const res = await api.get(`/student/courses/${courseId}/tasks/${taskId}`);
+                currentTask = res;
+                
+                document.getElementById('td-title').textContent = res.title;
+                document.getElementById('td-meta').innerHTML = `
+                    Due: ${res.due_date ? new Date(res.due_date).toLocaleString() : 'N/A'} • 
+                    Late Submission: ${res.allow_late_submission ? 'Allowed' : 'Not Allowed'}
+                `;
+                document.getElementById('td-desc').textContent = res.description || 'No description provided.';
+
+                // Try to load submission
+                let submission = null;
+                try {
+                    // This endpoint was marked as "missing" in the plan, but we'll try to hit it. 
+                    // If it 404s, it means the student hasn't submitted yet (or endpoint doesn't exist).
+                    submission = await api.get(`/student/courses/${courseId}/tasks/${taskId}/submission`);
+                } catch (err) {
+                    if (err.status !== 404) console.warn("Error fetching submission:", err);
+                }
+
+                if (submission && submission.id) {
+                    renderSubmissionResult(submission);
+                    renderQuestions(res.questions, true); // read-only
+                } else {
+                    renderQuestions(res.questions, false);
+                    document.getElementById('submit-actions').classList.remove('hidden');
+                }
+            } catch (e) {
+                document.getElementById('td-title').textContent = 'Error loading task';
+                document.getElementById('td-desc').textContent = e.message;
+            }
+        }
+
+        function renderQuestions(questions, isReadOnly) {
+            const container = document.getElementById('q-container');
+            if (!questions || questions.length === 0) {
+                container.innerHTML = '<p class="empty">No questions found.</p>';
+                return;
+            }
+
+            let html = '';
+            for (const q of questions) {
+                html += `<div class="q-block">
+                    <div style="font-weight:600; color:var(--accent)">Q${q.number}. ${q.text} <span class="task-meta">(${q.score} pts)</span></div>
+                `;
+                for (const sq of q.sub_questions) {
+                    html += `
+                        <div class="sq-block">
+                            <div class="sq-head">${q.number}.${sq.number}. ${sq.text} <span class="task-meta">(${sq.score} pts)</span></div>
+                    `;
+                    if (!isReadOnly) {
+                        html += `
+                            <div class="ans-field">
+                                <textarea id="ans_${sq.id}" placeholder="Type your answer here..."></textarea>
+                                <div class="file-mock">
+                                    <input type="file" id="file_${sq.id}" style="flex:1" class="btn-sm">
+                                </div>
+                            </div>
+                        `;
+                    }
+                    html += `</div>`;
+                }
+                html += `</div>`;
+            }
+            container.innerHTML = html;
+        }
+
+        function renderSubmissionResult(sub) {
+            const panel = document.getElementById('result-panel');
+            panel.classList.remove('hidden');
+
+            let badge = 'student';
+            if (sub.grading_status === 'approved' || sub.grading_status === 'manually_adjusted') badge = 'accent';
+            else if (sub.grading_status === 'ai_graded') badge = 'blue';
+
+            let html = `
+                <div style="display:flex; justify-content:space-between; margin-bottom:12px;">
+                    <div>
+                        <strong>Submission Status:</strong> Submitted at ${new Date(sub.submitted_at).toLocaleString()}
+                        ${sub.is_late ? '<span class="badge admin" style="margin-left:6px">LATE</span>' : ''}
+                    </div>
+                    <div><span class="badge ${badge}">${sub.grading_status}</span></div>
+                </div>
+            `;
+
+            if (sub.total_score !== null && sub.total_score !== undefined) {
+                html += `<div class="score-box">Final Score: ${sub.total_score} / ${sub.max_score}</div>`;
+                
+                if (sub.breakdown && sub.breakdown.length > 0) {
+                    html += `<table class="result-table">
+                        <tr><th>Question</th><th>Your Score</th><th>Max Score</th></tr>`;
+                    for (const b of sub.breakdown) {
+                        for (const sq of b.sub_scores) {
+                            html += `<tr>
+                                <td>${sq.sub}</td>
+                                <td>${sq.real_score !== null ? sq.real_score : (sq.ai_score !== null ? sq.ai_score + ' (AI)' : '-')}</td>
+                                <td>${sq.max}</td>
+                            </tr>`;
+                        }
+                    }
+                    html += `</table>`;
+                }
+            } else {
+                html += `<p style="color:var(--text-dim)">This submission has not been graded yet.</p>`;
+            }
+            panel.innerHTML = html;
+        }
+
+        async function submitTask() {
+            const courseId = document.getElementById('course-sel').value;
+            const btn = document.getElementById('btn-submit');
+            const out = document.getElementById('submit-out');
+            
+            const answers = [];
+            for (const q of currentTask.questions) {
+                for (const sq of q.sub_questions) {
+                    const txt = document.getElementById(`ans_${sq.id}`)?.value.trim();
+                    const fileInput = document.getElementById(`file_${sq.id}`);
+                    const fileObj = fileInput?.files?.[0];
+                    let fileUrl = null;
+                    
+                    if (fileObj) {
+                        try {
+                            const fd = new FormData();
+                            fd.append('file', fileObj);
+                            const uploadRes = await api.upload('/upload', fd);
+                            fileUrl = uploadRes.file_url;
+                        } catch (err) {
+                            alert("Failed to upload file for Q" + q.number + "." + sq.number);
+                            btn.disabled = false;
+                            btn.textContent = 'Submit Answers';
+                            return;
+                        }
+                    }
+
+                    if (txt || fileUrl) {
+                        answers.push({
+                            question_id: sq.id,
+                            selected_option: null,
+                            text_answer: txt || null,
+                            file_url: fileUrl
+                        });
+                    }
+                }
+            }
+
+            if (answers.length === 0) {
+                return alert("You haven't answered any questions!");
+            }
+
+            btn.disabled = true;
+            btn.textContent = 'Submitting...';
+            try {
+                const res = await api.post(`/student/courses/${courseId}/tasks/${currentTask.id}/submit`, { answers });
+                out.classList.remove('hidden');
+                setOutput('submit-out', res);
+                showToast('Task submitted successfully!', 'success');
+                
+                // Reload task to show result panel
+                setTimeout(() => openTask(currentTask.id), 1000);
+            } catch (e) {
+                out.classList.remove('hidden');
+                setOutput('submit-out', e.data || e.message, true);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Submit Answers';
+            }
+        }
+    </script>
+</body>
+</html>

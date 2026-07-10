@@ -21,7 +21,7 @@ from app.schemas.student import (
     StudentAttendanceResponse,
     StudentTaskDetailResponse,
 )
-from app.schemas.task import StudentGradeListResponse, SubmitTaskRequest
+from app.schemas.task import StudentGradeListResponse, SubmitTaskRequest, SubmissionDetailResponse
 from app.schemas.task import StudentTaskListResponse, SubmitTaskResponse
 from app.schemas.analytics import StudentGlobalAnalytics, StudentCourseAnalytics
 from app.services.course import CourseService
@@ -154,6 +154,88 @@ async def submit_task(
     sub = await svc.submit_task(current_user, offering_id, task_id, payload.file_url)
     from app.schemas.task import SubmissionResponse
     return SubmitTaskResponse(message="Task submitted", submission=SubmissionResponse.model_validate(sub))
+
+
+@router.get(
+    "/student/courses/{offering_id}/tasks/{task_id}/submission",
+    response_model=SubmissionDetailResponse,
+)
+async def get_submission(
+    offering_id: uuid.UUID,
+    task_id: uuid.UUID,
+    current_user: AuthorizedStudent,
+    session: DBSession,
+):
+    from app.services.lecturer import LecturerService
+    # Use LecturerService's get_submission for the detailed breakdown
+    # But first, verify student owns this submission by finding their submission id
+    from app.repositories.task import SubmissionRepository
+    sub_repo = SubmissionRepository(session)
+    sub = await sub_repo.get_by_student_and_task(current_user.id, task_id)
+    if not sub:
+        from app.exceptions import NotFoundError
+        raise NotFoundError("Submission not found")
+        
+    # Re-use LecturerService logic for breakdown
+    lecturer_svc = LecturerService(session)
+    # We bypass auth by passing a mock user to get_submission, wait no.
+    # get_submission expects a Lecturer user to verify offering assignment.
+    # It's better to just implement a lightweight fetch here or refactor.
+    # Actually, let's just fetch it here.
+    from app.repositories.task import QuestionRepository, SubQuestionGradeRepository
+    q_repo = QuestionRepository(session)
+    g_repo = SubQuestionGradeRepository(session)
+    
+    all_questions = await q_repo.list_by_task(task_id)
+    main_questions = [q for q in all_questions if q.parent_question_id is None]
+    sub_questions  = [q for q in all_questions if q.parent_question_id is not None]
+    
+    grades = await g_repo.list_by_submission(sub.id)
+    grade_map = {g.question_id: g for g in grades}
+
+    breakdown = []
+    max_total = 0.0
+    
+    for q_num, mq in enumerate(main_questions, start=1):
+        subs = [sq for sq in sub_questions if sq.parent_question_id == mq.id]
+        sub_scores = []
+        q_total = 0.0
+        q_max = 0.0
+        
+        for s_num, sq in enumerate(subs, start=1):
+            grade = grade_map.get(sq.id)
+            ai = grade.ai_score if grade else None
+            real = grade.real_score if grade else None
+            q_total += real or 0.0
+            q_max += sq.score
+            sub_scores.append({
+                "sub_question_id": sq.id,
+                "sub": f"Q{q_num}.{s_num}",
+                "ai_score": ai,
+                "real_score": real,
+                "max": sq.score
+            })
+        max_total += q_max
+        breakdown.append({
+            "question": f"Q{q_num}",
+            "total": q_total,
+            "max": q_max,
+            "sub_scores": sub_scores
+        })
+        
+    return {
+        "id": sub.id,
+        "task_id": sub.task_id,
+        "student_id": sub.student_id,
+        "submitted_at": sub.submitted_at,
+        "is_late": sub.is_late,
+        "grading_status": sub.grading_status,
+        "marking_guide_id": sub.marking_guide_id,
+        "total_score": sub.total_score,
+        "max_score": max_total,
+        "graded_at": sub.graded_at,
+        "breakdown": breakdown
+    }
 
 
 # ---------------------------------------------------------------------------

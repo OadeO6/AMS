@@ -852,6 +852,62 @@ class LecturerService:
             raise NotFoundError("Submission not found")
         return sub
 
+    async def get_submission_detail(
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, submission_id: uuid.UUID
+    ) -> dict:
+        sub = await self.get_submission(lecturer, offering_id, task_id, submission_id)
+            
+        all_questions = await self.question_repo.list_by_task(task_id)
+        main_questions = [q for q in all_questions if q.parent_question_id is None]
+        sub_questions  = [q for q in all_questions if q.parent_question_id is not None]
+        
+        grades = await self.sub_question_grade_repo.list_by_submission(submission_id)
+        grade_map = {g.question_id: g for g in grades}
+
+        breakdown = []
+        max_total = 0.0
+        
+        for q_num, mq in enumerate(main_questions, start=1):
+            subs = [sq for sq in sub_questions if sq.parent_question_id == mq.id]
+            sub_scores = []
+            q_total = 0.0
+            q_max = 0.0
+            
+            for s_num, sq in enumerate(subs, start=1):
+                grade = grade_map.get(sq.id)
+                ai = grade.ai_score if grade else None
+                real = grade.real_score if grade else None
+                q_total += real or 0.0
+                q_max += sq.score
+                sub_scores.append({
+                    "sub_question_id": sq.id,
+                    "sub": f"Q{q_num}.{s_num}",
+                    "ai_score": ai,
+                    "real_score": real,
+                    "max": sq.score
+                })
+            max_total += q_max
+            breakdown.append({
+                "question": f"Q{q_num}",
+                "total": q_total,
+                "max": q_max,
+                "sub_scores": sub_scores
+            })
+            
+        return {
+            "id": sub.id,
+            "task_id": sub.task_id,
+            "student_id": sub.student_id,
+            "submitted_at": sub.submitted_at,
+            "is_late": sub.is_late,
+            "grading_status": sub.grading_status,
+            "marking_guide_id": sub.marking_guide_id,
+            "total_score": sub.total_score,
+            "max_score": max_total,
+            "graded_at": sub.graded_at,
+            "breakdown": breakdown
+        }
+
     async def grade_submission(
         self,
         lecturer: User,
