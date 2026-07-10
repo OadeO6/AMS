@@ -33,6 +33,9 @@ RUN uv sync --active --locked --no-dev
 # ---------------------------------------------------------------------------
 FROM python:3.12 AS runtime
 
+# Install postgresql-client for db readiness checks in entrypoint scripts
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client && rm -rf /var/lib/apt/lists/*
+
 # Never run as root in production
 RUN useradd --create-home --uid 1001 appuser
 USER appuser
@@ -42,8 +45,9 @@ WORKDIR /home/appuser/app
 COPY --from=builder --chown=appuser:appuser /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
-# Copy source code and config files
+# Copy source code, scripts, and config files
 COPY --chown=appuser:appuser src/ src/
+COPY --chown=appuser:appuser scripts/ scripts/
 COPY --chown=appuser:appuser alembic/ alembic/
 COPY --chown=appuser:appuser alembic.ini .
 

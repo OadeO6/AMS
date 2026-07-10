@@ -29,6 +29,16 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 
+class HealthPathFilter(logging.Filter):
+    """Drop health-check log records from uvicorn.access."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not any(
+            p in record.getMessage()
+            for p in ("/healthz", "/readyz", "/metrics")
+        )
+
+
 def setup_logging() -> None:
     """Configure structlog based on environment.
 
@@ -92,6 +102,11 @@ def setup_logging() -> None:
         l = logging.getLogger(_log)
         l.handlers.clear()
         l.propagate = True
+
+    # Suppress health check noise from uvicorn.access logs
+    logging.getLogger("uvicorn.access").addFilter(
+        HealthPathFilter()
+    )
 
 
 # ---------------------------------------------------------------------------

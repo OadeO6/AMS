@@ -2,6 +2,21 @@
 
 services:
   # ---------------------------------------------------------------------------
+  # Database Migrations (runs before API starts)
+  # ---------------------------------------------------------------------------
+  migrate:
+    image: ams-api
+    entrypoint: ["/bin/bash", "-c"]
+    command: "./scripts/wait_for_postgres.sh && alembic upgrade head"
+    env_file:
+      - ./backend/.env
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://ams_user:ams_pass@postgres:5432/ams_db
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------------------
   # API / Application
   # ---------------------------------------------------------------------------
   api:
@@ -21,6 +36,8 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - STORAGE_ENDPOINT_URL=http://minio:9000
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -46,7 +63,7 @@ services:
     ports:
       - "5434:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data2:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ams_user -d ams_db"]
       interval: 5s
@@ -150,6 +167,6 @@ services:
 
 
 volumes:
-  postgres_data:
+  postgres_data2:
   redis_data:
   minio_data:
