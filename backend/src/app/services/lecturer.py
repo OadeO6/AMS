@@ -52,14 +52,17 @@ from app.schemas.task import (
     MarkingGuideCreateRequest,
     MarkingGuideUpdateRequest,
 )
-from app.services.task_ai import generate_questions_from_source, parse_marking_guide_from_source
+from app.services.storage import storage_service
+from app.services.task_ai import TaskAIService
+from app.services.gemini_wrapper import GeminiClientWrapper
 
 
 class LecturerService:
     """Orchestrates all lecturer domain logic."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, gemini_wrapper: GeminiClientWrapper | None = None) -> None:
         self._session = session
+        self._wrapper = gemini_wrapper
         self.offering_repo = CourseOfferingRepository(session)
         self.offering_lecturer_repo = OfferingLecturerRepository(session)
         self.course_repo = CourseRepository(session)
@@ -78,8 +81,14 @@ class LecturerService:
         self.user_repo = UserRepository(session)
 
     # -----------------------------------------------------------------------
-    # Guard helpers
+    # Guard helpers & Utilities
     # -----------------------------------------------------------------------
+
+    def _get_task_ai(self) -> TaskAIService:
+        if not self._wrapper:
+            from app.exceptions import ServiceUnavailableError
+            raise ServiceUnavailableError("AI features require GEMINI_API_KEY to be configured.")
+        return TaskAIService(db=self._session, wrapper=self._wrapper)
 
     async def get_assigned_offering(self, lecturer: User, offering_id: uuid.UUID) -> CourseOffering:
         """Return offering only if this lecturer is assigned to it via the junction table."""
@@ -691,7 +700,8 @@ class LecturerService:
             guide_questions = [q.model_dump() for q in payload.questions]
         else:
             # Document/text path — AI returns list[MarkingGuideQuestion] shape
-            guide_questions = await parse_marking_guide_from_source(
+            ai = self._get_task_ai()
+            guide_questions = await ai.parse_marking_guide(
                 source_text=payload.raw_text, file_url=payload.file_url
             )
 
@@ -799,7 +809,8 @@ class LecturerService:
             raise ValidationError("Must provide either source_text or file_url.")
             
         # Returns preview JSON, NOT saved to DB
-        return await generate_questions_from_source(
+        ai = self._get_task_ai()
+        return await ai.generate_questions(
             source_text=payload.source_text, file_url=payload.file_url
         )
 

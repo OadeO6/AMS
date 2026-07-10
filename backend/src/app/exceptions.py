@@ -96,6 +96,28 @@ class ValidationError(AppException):
         )
 
 
+class ServiceUnavailableError(AppException):
+    """Raised when a required external service or configuration is missing or rate limited."""
+
+    def __init__(self, detail: str = "Service unavailable", error_code: str = "SERVICE_UNAVAILABLE") -> None:
+        super().__init__(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=detail,
+            error_code=error_code,
+        )
+
+
+class ExternalServiceError(AppException):
+    """Raised when an external service returns an error."""
+
+    def __init__(self, detail: str = "External service error", error_code: str = "EXTERNAL_SERVICE_ERROR") -> None:
+        super().__init__(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=detail,
+            error_code=error_code,
+        )
+
+
 # ---------------------------------------------------------------------------
 # Global Handlers (registered in main.py)
 # ---------------------------------------------------------------------------

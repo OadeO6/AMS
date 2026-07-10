@@ -46,22 +46,20 @@ Rules:
 
 ## 4. Marking Guide
 
-Marking guides are **versioned**, not overwritten. This is the most important structural change from the current API.
+Marking guides maintain a **1:1 relationship** with the task. The marking guide mirrors the exact hierarchical question structure of the task, acting as an enriched extension.
 
-- New resource: `marking_guides` (not just a `marking_guide_url` string field on the task).
-- Each guide record: `id, task_id, file_url, parsed_json, status (pending_preview | active | archived), created_at`.
+- Resource: `marking-guide` (singular).
+- Each guide record: `id, task_id, file_url, raw_text, parsed_json (list of questions), created_at`.
 - Two ways to build a guide:
-  1. **Upload a document** → system parses it automatically into structured sample answers + marking notes per sub-question → teacher previews the parse.
-  2. **Manual fill** — teacher fills a `sample_answer` field (and optional `marking_note`) under each sub-question directly, no upload needed.
-- Upload endpoint returns the parsed preview but does **not** activate it automatically: `POST /tasks/{task_id}/marking-guides` → `{id, parsed_json, status: "pending_preview"}`.
-- Separate activation step: `POST /tasks/{task_id}/marking-guides/{guide_id}/activate` — sets this guide `active`, sets any prior active guide to `archived` (never deleted).
-- **Marking guides cannot be edited once created.** To change one, create a new guide and activate it (same immutability principle as tasks).
+  1. **Upload a document / Paste text** → system passes this to the AI, which parses it automatically into structured sample answers + marking notes per sub-question.
+  2. **Manual fill** — teacher fills the `questions` array directly, providing `sample_answer` and `marking_note` under each sub-question.
+- Creation endpoint: `POST /tasks/{task_id}/marking-guide`.
+- The marking guide structure strictly matches the task's question list, but with `sample_answer` and `marking_note` added to every sub-question.
 
-### Versioning Rule (grading consistency)
-- Grading always uses whichever guide is **active at the moment grading runs** — submission time is irrelevant.
-- Every grade record stores the `marking_guide_id` that was actually used to produce it.
-- **Applying a new guide never triggers automatic regrading.** Past grades stay exactly as they are, permanently tagged with the guide version that produced them.
-- Regrading existing submissions against a new guide is only ever an explicit teacher action (e.g. a "Regrade with current guide" button/endpoint), never implicit.
+### Atomic Updates (grading consistency)
+- A marking guide can be updated fully via `PATCH /tasks/{task_id}/marking-guide`. This is an atomic replacement of the `questions` array.
+- Updating a guide never triggers automatic regrading. Past grades stay exactly as they are.
+- Regrading existing submissions against a new guide is only ever an explicit teacher action.
 
 ---
 
@@ -131,9 +129,10 @@ Marking guides are **versioned**, not overwritten. This is the most important st
 | Task | New endpoint: `POST /tasks/{task_id}/publish` |
 | Task/Question edits | Restrict edit endpoints to `draft` status only |
 | Question | Add `parent_question_id` (nullable) for main → sub-question hierarchy |
+| Question | Expose human-readable integer `number` fields (e.g. `1` and `1.1`) at the API level |
 | Question | New endpoint: `POST /tasks/{task_id}/questions/generate` (AI generation, returns preview JSON, not persisted) |
-| Marking Guide | Replace flat `marking_guide_url` field with versioned `marking_guides` resource |
-| Marking Guide | New endpoints: `POST /tasks/{task_id}/marking-guides` (upload + preview), `POST /tasks/{task_id}/marking-guides/{guide_id}/activate` |
+| Marking Guide | Replaced flat `marking_guide_url` field with the 1:1 `marking-guide` resource |
+| Marking Guide | New endpoints: `GET/POST/PATCH/DELETE /tasks/{task_id}/marking-guide` |
 | Grading | Grade records store both `ai_score` and `real_score` per sub-question, plus `marking_guide_id` used |
 | Grading | `approve-ai-grades` copies `ai_score → real_score` per submission |
 | Grading | Confirm/define autograding trigger point tied to submission upload |
@@ -145,11 +144,11 @@ Marking guides are **versioned**, not overwritten. This is the most important st
 
 | Endpoint | Reason for removal |
 |---|---|
-| `POST /tasks/{task_id}/marking-guide` | Replaced entirely by the versioned `marking-guides` resource (Section 4). This endpoint overwrites a single `marking_guide_url` field with no history, no preview step, and no way to tag past grades to the guide that produced them — incompatible with the versioning rule. Replaced by `POST /tasks/{task_id}/marking-guides` + `POST /tasks/{task_id}/marking-guides/{guide_id}/activate`. |
+| Original `POST /tasks/{task_id}/marking-guide` body | The old endpoint overwrote a single string `marking_guide_url` field. This has been completely replaced by the new RESTful resource endpoints that handle structured hierarchical marking guides. |
 
 No other existing endpoints need to be deleted — the rest are modified in place (see Section 7) or restricted by state (edits locked to `draft`), not removed.
 
-Note: `marking_guide_url` should also be dropped from the `POST /tasks` and `PATCH /tasks/{task_id}` request/response bodies, since the guide now lives in its own resource rather than as a field on the task.
+Note: `marking_guide_url` has been dropped from the `POST /tasks` and `PATCH /tasks/{task_id}` request/response bodies, since the guide now lives in its own dedicated resource table.
 
 ---
 
@@ -190,42 +189,51 @@ POST /api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/questions/generate
   "file_url": "string"
 }
 ```
-(one of `source_text` or `file_url` required, not both)
+(one of `source_text` or `file_url` required)
 - **Response 200:**
 ```json
 {
   "questions": [
     {
+      "number": 1,
       "text": "string",
-      "score": 0,
+      "score": 10.0,
       "sub_questions": [
-        { "text": "string", "score": 0 }
+        { "number": 1, "text": "string", "score": 10.0 }
       ]
     }
   ]
 }
 ```
-- **Error cases:** 422 if neither `source_text` nor `file_url` provided, 422 if file cannot be parsed.
+- **Error cases:** 422 if neither `source_text` nor `file_url` provided, 422 if parsing fails.
 
 ---
 
-### 9.3 Upload Marking Guide (new version)
+### 9.3 Upload/Create Marking Guide
 ```
-POST /api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/marking-guides
+POST /api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/marking-guide
 ```
-- **Purpose:** Creates a new marking guide version, either from an uploaded document (auto-parsed) or from manual fields. Returns a preview — does not activate automatically.
-- **Preconditions:** None on task status (guides can be prepared before or after publish, but activation determines when they take effect).
-- **Request body (upload path):**
+- **Purpose:** Creates the marking guide, either from an uploaded document (auto-parsed), raw text, or from manual fields.
+- **Preconditions:** None on task status.
+- **Request body (document/text path):**
 ```json
 {
-  "file_url": "string"
+  "file_url": "string",
+  "raw_text": "string"
 }
 ```
 - **Request body (manual path):**
 ```json
 {
-  "sub_answers": [
-    { "sub_question_id": "uuid", "sample_answer": "string", "marking_note": "string" }
+  "questions": [
+    {
+      "number": 1,
+      "text": "string",
+      "score": 10.0,
+      "sub_questions": [
+        { "number": 1, "text": "string", "score": 10.0, "sample_answer": "...", "marking_note": "..." }
+      ]
+    }
   ]
 }
 ```
@@ -237,48 +245,36 @@ POST /api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/marking-guides
     "id": "uuid",
     "task_id": "uuid",
     "file_url": "string",
-    "parsed_json": {},
-    "status": "pending_preview",
+    "raw_text": "string",
+    "questions": [ ... ],
     "created_at": "2026-07-09T17:23:57Z"
   }
 }
 ```
-- **Error cases:** 422 if upload fails to parse (returns partial `parsed_json` with a `needs_review` flag rather than hard-failing, so teacher can still manually complete it).
 
 ---
 
-### 9.4 List Marking Guide Versions
+### 9.4 Update Marking Guide
 ```
-GET /api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/marking-guides
+PATCH /api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/marking-guide
 ```
-- **Purpose:** Lets teacher see guide history (pending, active, archived) for the task.
-- **Response 200:**
+- **Purpose:** Full atomic replacement of the questions array in the marking guide.
+- **Request body:**
 ```json
 {
-  "marking_guides": [
-    { "id": "uuid", "status": "active", "created_at": "2026-07-09T17:23:57Z" },
-    { "id": "uuid", "status": "archived", "created_at": "2026-07-01T09:00:00Z" }
-  ]
+  "questions": [ ... ]
 }
 ```
+- **Response 200:** Same shape as 9.3 response.
 
 ---
 
-### 9.5 Activate Marking Guide
+### 9.5 Delete Marking Guide
 ```
-POST /api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/marking-guides/{guide_id}/activate
+DELETE /api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/marking-guide
 ```
-- **Purpose:** Makes this guide version the one used for all future autograding on this task. Sets any currently active guide to `archived` (never deleted).
-- **Preconditions:** Guide must belong to the given task and not already be `active`.
-- **Request body:** none.
-- **Response 200:**
-```json
-{
-  "message": "string",
-  "marking_guide": { "id": "uuid", "status": "active" }
-}
-```
-- **Error cases:** 404 if guide not found for this task, 409 if already active.
+- **Purpose:** Deletes the marking guide. Autograding will be disabled on the task.
+- **Response 200:** `{ "message": "Marking guide deleted" }`
 
 ---
 

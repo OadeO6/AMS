@@ -10,7 +10,7 @@ Base path: `/api/v1/lecturer/courses/{offering_id}/tasks`
 
 | Endpoint | Reason |
 |---|---|
-| `POST /tasks/{task_id}/marking-guide` | Replaced by the versioned `marking-guides` resource (Section C). Overwrote a single field with no history, no preview, no way to tag past grades to the guide that produced them. |
+| `POST /tasks/{task_id}/marking-guide` (Original body) | Replaced by the 1:1 `marking-guide` resource (Section C). Overwrote a single field with no history or preview. |
 
 ---
 
@@ -97,17 +97,16 @@ GET /tasks/{offering_id}/tasks/{task_id}
   "due_date": "2026-07-09T17:23:57Z",
   "status": "draft",
   "allow_late_submission": false,
-  "total_score": 0,
   "active_marking_guide_id": null,
   "questions": [
     {
       "id": "uuid",
       "task_id": "uuid",
-      "parent_question_id": null,
+      "number": 1,
       "text": "string",
-      "score": 0,
+      "score": 10.0,
       "sub_questions": [
-        { "id": "uuid", "parent_question_id": "uuid", "text": "string", "score": 0 }
+        { "id": "uuid", "number": 1, "text": "string", "score": 10.0 }
       ]
     }
   ]
@@ -175,7 +174,7 @@ POST /tasks/{offering_id}/tasks/{task_id}/questions
 ```json
 {
   "text": "string",
-  "score": 0,
+  "score": 10.0,
   "parent_question_id": null
 }
 ```
@@ -327,60 +326,48 @@ POST /tasks/{offering_id}/tasks/{task_id}/questions/generate
 ```json
 {
   "questions": [
-    { "text": "string", "score": 0, "sub_questions": [ { "text": "string", "score": 0 } ] }
+    { "number": 1, "text": "string", "score": 10.0, "sub_questions": [ { "number": 1, "text": "string", "score": 10.0 } ] }
   ]
 }
 ```
 **Error cases:** 422 both/neither source provided, 422 parse failure.
-**Frontend-important:** render the returned JSON directly into the same editable question-block UI used for manual creation — the teacher edits in place, nothing is saved until they explicitly save each block via B.7. Make it visually obvious these are unsaved/generated so the teacher doesn't assume they're already persisted.
+**Frontend-important:** render the returned JSON directly into the same editable question-block UI used for manual creation.
 
 ---
 
 ### C.3 Upload/Create Marking Guide
 ```
-POST /tasks/{offering_id}/tasks/{task_id}/marking-guides
+POST /tasks/{offering_id}/tasks/{task_id}/marking-guide
 ```
-**Purpose:** new guide version, via upload (auto-parsed) or manual fields. Preview only — not activated automatically.
-**Request body (upload):** `{ "file_url": "string" }`
-**Request body (manual):** `{ "sub_answers": [ { "sub_question_id": "uuid", "sample_answer": "string", "marking_note": "string" } ] }`
+**Purpose:** Create the marking guide, via upload (auto-parsed) or manual fields.
+**Request body (upload):** `{ "file_url": "string", "raw_text": "string" }` (one of)
+**Request body (manual):** `{ "questions": [ { "number": 1, "text": "string", "score": 10.0, "sub_questions": [ { "number": 1, "text": "string", "score": 10.0, "sample_answer": "...", "marking_note": "..." } ] } ] }`
 **Response 201:**
 ```json
 {
   "message": "string",
-  "marking_guide": { "id": "uuid", "task_id": "uuid", "file_url": "string", "parsed_json": {}, "status": "pending_preview", "created_at": "2026-07-09T17:23:57Z" }
+  "marking_guide": { "id": "uuid", "task_id": "uuid", "file_url": "string", "raw_text": "string", "questions": [], "created_at": "2026-07-09T17:23:57Z" }
 }
 ```
-**Error cases:** 422 parse failure (returns partial `parsed_json` + `needs_review: true` rather than hard failing).
-**Frontend-important:** after this call, show the parsed guide per sub-question next to each question block so the teacher can correct anything before activating — this is the "preview" step. The Activate button (C.4) should be separate and clearly distinct from Save/Upload so a teacher can't accidentally make a half-checked guide live.
 
 ---
 
-### C.4 List Marking Guide Versions
+### C.4 Update Marking Guide
 ```
-GET /tasks/{offering_id}/tasks/{task_id}/marking-guides
+PATCH /tasks/{offering_id}/tasks/{task_id}/marking-guide
 ```
-**Response 200:**
-```json
-{
-  "marking_guides": [
-    { "id": "uuid", "status": "active", "created_at": "2026-07-09T17:23:57Z" },
-    { "id": "uuid", "status": "archived", "created_at": "2026-07-01T09:00:00Z" }
-  ]
-}
-```
-**Frontend-important:** powers a simple version history list — teacher can see what's active, what's archived, and drill into any past version read-only.
+**Purpose:** Atomic full replacement of the marking guide questions array.
+**Request body:** `{ "questions": [ ... ] }`
+**Response 200:** Same shape as C.3.
 
 ---
 
-### C.5 Activate Marking Guide
+### C.5 Delete Marking Guide
 ```
-POST /tasks/{offering_id}/tasks/{task_id}/marking-guides/{guide_id}/activate
+DELETE /tasks/{offering_id}/tasks/{task_id}/marking-guide
 ```
-**Preconditions:** guide belongs to task, not already active.
-**Request body:** none.
-**Response 200:** `{ "message": "string", "marking_guide": { "id": "uuid", "status": "active" } }`
-**Error cases:** 404 not found, 409 already active.
-**Frontend-important:** activating a new guide does **not** touch existing grades — make this explicit in the confirmation dialog ("This won't change grades already given. Use Regrade to re-run grading with this guide.") so teachers don't assume it's retroactive.
+**Purpose:** Removes marking guide. Autograding is disabled.
+**Response 200:** `{ "message": "Marking guide deleted" }`
 
 ---
 

@@ -325,6 +325,91 @@ class GeminiClientWrapper:
             )
 
     # ------------------------------------------------------------------
+    # Structured JSON Generator Wrapper
+    # ------------------------------------------------------------------
+
+    async def generate_content_json(
+        self,
+        db: AsyncSession,
+        prompt: str,
+        response_schema: type | list,
+        system_instruction: str = "",
+        call_type: str = "task_ai",
+        session_id: uuid.UUID | None = None,
+    ) -> Any:
+        """
+        Single-turn unary call that returns structured, Pydantic-validated output.
+
+        Uses Gemini's native JSON mode (response_mime_type + response_schema) to
+        instruct the model to emit JSON conforming to the schema. The raw JSON text
+        is then validated server-side with pydantic.TypeAdapter, giving us a
+        fully-validated Python object.
+
+        Note: response.parsed does not exist in google-genai SDK v2.10.
+        The correct approach is response.text → TypeAdapter.validate_json().
+
+        Applies rate limiting (priority=1 — background) and writes a GeminiUsageLog row.
+        """
+        from pydantic import TypeAdapter
+
+        status_code = 200
+        headers: dict[str, str] = {}
+        prompt_tokens = None
+        candidate_tokens = None
+
+        try:
+            async with self.rate_limiter.acquire(priority=1):
+                config = types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=response_schema,
+                    system_instruction=system_instruction,
+                )
+                response = await self.client.aio.models.generate_content(
+                    model=self.model_id,
+                    contents=prompt,
+                    config=config,
+                )
+
+                if response.usage_metadata:
+                    prompt_tokens = getattr(response.usage_metadata, "prompt_token_count", None)
+                    candidate_tokens = getattr(response.usage_metadata, "candidates_token_count", None)
+
+                raw_text = response.text
+                if not raw_text:
+                    logger.error(
+                        "generate_content_json received empty response",
+                        call_type=call_type,
+                    )
+                    raise ValueError("Gemini returned an empty response for JSON generation.")
+
+                # Validate against the Pydantic schema — raises ValidationError on mismatch
+                adapter = TypeAdapter(response_schema)
+                return adapter.validate_json(raw_text)
+
+        except Exception as e:
+            status_code = getattr(e, "code", 500)
+            if hasattr(e, "response") and hasattr(e.response, "headers"):
+                headers = dict(e.response.headers)
+            logger.error("generate_content_json failed", call_type=call_type, error=str(e))
+            raise
+
+        finally:
+            self.rate_limiter.report_result(status_code, headers)
+            log_row = GeminiUsageLog(
+                id=uuid.uuid4(),
+                session_id=session_id,
+                call_type=call_type,
+                status_code=status_code,
+                was_rate_limited=(status_code == 429),
+                prompt_token_count=prompt_tokens,
+                candidate_token_count=candidate_tokens,
+                created_at=datetime.now(UTC),
+            )
+            db.add(log_row)
+            await db.flush()
+
+
+    # ------------------------------------------------------------------
     # Ingestion API Wrappers
     # ------------------------------------------------------------------
 

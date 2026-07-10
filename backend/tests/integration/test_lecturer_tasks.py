@@ -27,8 +27,43 @@ from datetime import datetime, timezone, timedelta
 
 @pytest.mark.asyncio
 async def test_lecturer_task_full_lifecycle(
-    async_client: AsyncClient, get_auth_headers, setup_lecturer_data
+    async_client: AsyncClient, get_auth_headers, setup_lecturer_data, monkeypatch
 ):
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr("app.api.v1.lecturer.settings.GEMINI_API_KEY", "dummy")
+    monkeypatch.setattr(
+        "app.services.task_ai.TaskAIService.generate_questions",
+        AsyncMock(return_value=[
+            {
+                "number": 1,
+                "text": "Explain the concept of polymorphism in Object-Oriented Programming.",
+                "score": 10,
+                "sub_questions": [
+                    {"number": 1, "text": "Define polymorphism in your own words.", "score": 5},
+                    {"number": 2, "text": "Give two real-world code examples of polymorphism.", "score": 5},
+                ],
+            }
+        ])
+    )
+    monkeypatch.setattr(
+        "app.services.task_ai.TaskAIService.parse_marking_guide",
+        AsyncMock(return_value=[
+            {
+                "number": 1,
+                "text": "Explain OOP.",
+                "score": 10.0,
+                "sub_questions": [
+                    {
+                        "number": 1,
+                        "text": "Define encapsulation.",
+                        "score": 10.0,
+                        "sample_answer": "Encapsulation hides internal state.",
+                        "marking_note": "Must mention data hiding.",
+                    }
+                ],
+            }
+        ])
+    )
     headers = await get_auth_headers(
         setup_lecturer_data["lecturer"].email, "securepassword123"
     )

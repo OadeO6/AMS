@@ -19,6 +19,8 @@ from app.schemas.auth import MessageResponse
 from app.schemas.announcement import AnnouncementCreate, AnnouncementResponse, AnnouncementUpdate, AnnouncementCreateResponse, AnnouncementListResponse
 from app.schemas.gradebook import GradebookEntryResponse, GradebookListResponse, GradebookUpdateRequest
 from app.schemas.material import MaterialUpdate, MaterialUploadResponse, MaterialUpdateResponse, MaterialIndexResponse, LecturerMaterialListResponse
+from app.services.gemini_wrapper import GeminiClientWrapper
+from app.config import settings
 
 from app.schemas.session import (
     AttendanceMarkRequest, ClassSessionCreate, ClassSessionResponse, ClassSessionUpdate,
@@ -371,9 +373,21 @@ async def generate_questions(
     task_id: uuid.UUID,
     payload: GenerateQuestionsRequest,
     current_user: AuthorizedLecturer,
+    request: Request,
     session: DBSession,
 ):
-    svc = LecturerService(session)
+    if not settings.GEMINI_API_KEY:
+        from app.exceptions import ServiceUnavailableError
+        import structlog
+        structlog.get_logger().warning("generate_questions called but GEMINI_API_KEY is not set")
+        raise ServiceUnavailableError(detail="AI features require GEMINI_API_KEY")
+
+    wrapper = GeminiClientWrapper(
+        api_key=settings.GEMINI_API_KEY,
+        model_id=settings.GEMINI_MODEL,
+        rate_limiter=getattr(request.app.state, "tutor_rate_limiter", None),
+    )
+    svc = LecturerService(session, gemini_wrapper=wrapper)
     questions = await svc.generate_questions(current_user, offering_id, task_id, payload)
     return GenerateQuestionsResponse(questions=questions)
 
@@ -393,9 +407,24 @@ async def create_marking_guide(
     task_id: uuid.UUID,
     payload: MarkingGuideCreateRequest,
     current_user: AuthorizedLecturer,
+    request: Request,
     session: DBSession,
 ):
-    svc = LecturerService(session)
+    wrapper = None
+    if not payload.questions:
+        if not settings.GEMINI_API_KEY:
+            from app.exceptions import ServiceUnavailableError
+            import structlog
+            structlog.get_logger().warning("create_marking_guide called for AI parsing but GEMINI_API_KEY is not set")
+            raise ServiceUnavailableError(detail="AI features require GEMINI_API_KEY")
+            
+        wrapper = GeminiClientWrapper(
+            api_key=settings.GEMINI_API_KEY,
+            model_id=settings.GEMINI_MODEL,
+            rate_limiter=getattr(request.app.state, "tutor_rate_limiter", None),
+        )
+        
+    svc = LecturerService(session, gemini_wrapper=wrapper)
     guide = await svc.create_marking_guide(current_user, offering_id, task_id, payload)
     guide_response = MarkingGuideResponse.model_validate({
         "id": guide.id,
