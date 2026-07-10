@@ -473,7 +473,19 @@ For a concise route-list overview, see `ENDPOINTS.md`.
 <summary><strong>POST /student/courses/{offering_id}/tasks/{task_id}/submit</strong> — Submit task</summary>
 
 **Path Parameters:** `offering_id`, `task_id`  
-**Body (multipart):** `answers[]` (with appropriate fields based on question type)
+**Body (application/json):**
+```json
+{
+  "answers": [
+    {
+      "question_id": "string",
+      "selected_option": "string | null",
+      "text_answer": "string | null",
+      "file_url": "string | null (acquired from POST /upload)"
+    }
+  ]
+}
+```
 
 **Response:**
 ```json
@@ -770,11 +782,16 @@ For a concise route-list overview, see `ENDPOINTS.md`.
 <summary><strong>POST /lecturer/courses/{offering_id}/materials</strong> — Upload course material</summary>
 
 **Path Parameters:** `offering_id`  
-**Body (multipart/form-data):**
-- `title`: string
-- `type`: enum (`note` | `slide` | `resource`)
-- `file`: file
-- `visibility`: enum (`students_only` | `ai_only` | `both`)
+**Body (application/json):**
+```json
+{
+  "title": "string",
+  "type": "note | slide | resource",
+  "file_url": "string (acquired from POST /upload)",
+  "visibility": "students_only | ai_only | both"
+}
+```
+- `visibility`: 
   - `students_only`: visible to enrolled students only (cannot be AI-indexed)
   - `ai_only`: available to the AI tutor only, not visible to students
   - `both`: visible to students AND the AI tutor
@@ -2439,6 +2456,23 @@ For a concise route-list overview, see `ENDPOINTS.md`.
 ---
 
 ## Shared
+
+<details>
+<summary><strong>POST /upload</strong> — Generic file upload <em>[NEW]</em></summary>
+
+**Request Body (multipart/form-data):**
+- `file`: file (the file to upload)
+
+**Response:**
+```json
+{
+  "message": "File uploaded successfully",
+  "file_url": "string (the internal reference URL or key)"
+}
+```
+
+> Used to upload files before calling other endpoints that require a `file_url`.
+</details>
 
 <details>
 <summary><strong>GET /materials/{material_id}/download</strong> — Download material file</summary>

@@ -18,7 +18,7 @@ from app.middleware.auth import require_authorized_lecturer
 from app.schemas.auth import MessageResponse
 from app.schemas.announcement import AnnouncementCreate, AnnouncementResponse, AnnouncementUpdate, AnnouncementCreateResponse, AnnouncementListResponse
 from app.schemas.gradebook import GradebookEntryResponse, GradebookListResponse, GradebookUpdateRequest
-from app.schemas.material import MaterialUpdate, MaterialUploadResponse, MaterialUpdateResponse, MaterialIndexResponse, LecturerMaterialListResponse
+from app.schemas.material import MaterialCreate, MaterialUpdate, MaterialUploadResponse, MaterialUpdateResponse, MaterialIndexResponse, LecturerMaterialListResponse
 from app.services.gemini_wrapper import GeminiClientWrapper
 from app.config import settings
 
@@ -143,22 +143,9 @@ async def upload_material(
     current_user: AuthorizedLecturer,
     session: DBSession,
     offering_id: uuid.UUID,
-    title: str = Form(...),
-    type: str = Form(...),
-    visibility: str = Form(...),
-    file: UploadFile = File(...),
+    payload: MaterialCreate,
     arq: ArqRedis = Depends(get_arq_pool),
 ):
-    from app.schemas.material import MaterialCreate
-    from app.services.storage import storage_service
-
-    object_key = await storage_service.upload_file(
-        file.file,
-        file.filename or "upload",
-        file.content_type or "application/octet-stream",
-    )
-
-    payload = MaterialCreate(title=title, type=type, visibility=visibility, file_url=object_key)
     svc = LecturerService(session)
     mat = await svc.create_material(current_user, offering_id, payload, arq)
     return MaterialUploadResponse(message="Uploaded successfully", material=mat)
@@ -191,7 +178,7 @@ async def delete_material(
     session: DBSession,
 ):
     svc = LecturerService(session)
-    rate_limiter = request.app.state.tutor_rate_limiter
+    rate_limiter = getattr(request.app.state, "tutor_rate_limiter", None)
     await svc.delete_material(current_user, offering_id, material_id, rate_limiter)
     return MessageResponse(message="Deleted successfully")
 

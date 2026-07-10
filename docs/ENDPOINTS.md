@@ -244,6 +244,7 @@
 ## Shared
 
 ```
+[x] POST   /upload
 [x] GET    /materials/:materialId/download
 [x] GET    /notifications                         ?read
 [x] PATCH  /notifications/read

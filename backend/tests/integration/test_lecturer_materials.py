@@ -10,17 +10,27 @@ async def test_lecturer_crud_materials(async_client: AsyncClient, get_auth_heade
     import io
     file_content = b"PDF bytes"
     
+    # 1. Upload file generically
     files = {"file": ("syllabus.pdf", file_content, "application/pdf")}
+    upload_resp = await async_client.post(
+        "/api/v1/upload",
+        files=files,
+        headers=headers
+    )
+    assert upload_resp.status_code == 201
+    file_url = upload_resp.json()["file_url"]
+    
+    # 2. Create Material
     data = {
         "title": "Syllabus",
         "type": "note",
-        "visibility": "students_only"
+        "visibility": "students_only",
+        "file_url": file_url
     }
     
     resp = await async_client.post(
         f"/api/v1/lecturer/courses/{offering_id}/materials",
-        data=data,
-        files=files,
+        json=data,
         headers=headers
     )
     assert resp.status_code == 201

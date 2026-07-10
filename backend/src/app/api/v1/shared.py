@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, status, File, UploadFile
 from fastapi.responses import JSONResponse
 
 from app.dependencies import CurrentUser, get_current_user
@@ -29,6 +29,7 @@ from app.models.user import UserRole
 from app.services.shared import SharedService
 from app.services.user import UserService
 from app.api.v1.admin import list_sessions, list_faculties, list_departments
+from app.schemas.shared import FileUploadResponse
 from fastapi import Query
 
 _NOT_IMPLEMENTED = JSONResponse(
@@ -69,6 +70,25 @@ async def download_material(material_id: uuid.UUID, session: DBSession, current_
     svc = SharedService(session)
     url = await svc.get_material_download_url(current_user, material_id)
     return JSONResponse(status_code=status.HTTP_200_OK, content={"url": url})
+
+
+@router.post(
+    "/upload",
+    response_model=FileUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload a file generically and get a file_url",
+)
+async def upload_file_generic(
+    current_user: CurrentUser,
+    file: UploadFile = File(...),
+):
+    from app.services.storage import storage_service
+    object_key = await storage_service.upload_file(
+        file.file,
+        file.filename or "upload",
+        file.content_type or "application/octet-stream",
+    )
+    return FileUploadResponse(message="File uploaded successfully", file_url=object_key)
 
 
 @router.get("/notifications", response_model=NotificationListResponse, status_code=status.HTTP_200_OK)
