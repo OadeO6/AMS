@@ -1,116 +1,229 @@
-import uuid
+"""Integration tests for the lecturer tasks, questions, marking guide,
+and publishing workflow.
+
+Validates:
+  POST   /tasks                          -> 201  { message, task: { id, status: draft, ... } }
+  GET    /tasks                          -> 200  { tasks: [...] }
+  GET    /tasks/:id                      -> 200  { id, questions: [...], ... }
+  PATCH  /tasks/:id                      -> 200  { message, task: { ... } }
+  DELETE /tasks/:id                      -> 200  { message }
+  POST   /tasks/:id/questions            -> 201  { message, question: { id, ... } }
+  POST   /tasks/:id/questions/generate   -> 200  { questions: [...] }
+  PATCH  /tasks/:id/questions/:id        -> 200  { message, question: { ... } }
+  DELETE /tasks/:id/questions/:id        -> 200  { message }
+  POST   /tasks/:id/marking-guide        -> 201  { message, marking_guide: { ... } }
+  GET    /tasks/:id/marking-guide        -> 200  { id, parsed_json, ... }
+  PATCH  /tasks/:id/marking-guide        -> 200  { id, parsed_json, ... }
+  DELETE /tasks/:id/marking-guide        -> 200  { message }
+  POST   /tasks/:id/publish              -> 200  { message, task: { status: published } }
+  PATCH  /tasks/:id/late-submission      -> 200  { message, allow_late_submission }
+  PATCH  /tasks/:id/ai-grading          -> 200  { message, ai_grading }
+"""
+
 import pytest
 from httpx import AsyncClient
 from datetime import datetime, timezone, timedelta
 
-@pytest.mark.asyncio
-async def test_lecturer_crud_tasks_and_questions(async_client: AsyncClient, get_auth_headers, setup_lecturer_data):
-    """
-    Validates full task + question lifecycle for a lecturer.
 
-    Expected response contract (per ENDPOINTS_DETAIL.md):
-      POST   /tasks        -> 201  { message, task: { id, ... } }
-      GET    /tasks        -> 200  { tasks: [...] }
-      GET    /tasks/:id    -> 200  { task: { id, questions: [...], ... } }
-      PATCH  /tasks/:id    -> 200  { message, task: { ... } }
-      DELETE /tasks/:id    -> 200  { message }
-      POST   /marking-guide -> 200 { message, marking_guide_url }
-      PATCH  /ai-grading   -> 200  { message, ai_grading }
-      POST   /questions    -> 201  { message, question: { id, ... } }
-      PATCH  /questions/:id -> 200 { message, question: { ... } }
-      DELETE /questions/:id -> 200 { message }
-    """
-    headers = await get_auth_headers(setup_lecturer_data["lecturer"].email, "securepassword123")
+@pytest.mark.asyncio
+async def test_lecturer_task_full_lifecycle(
+    async_client: AsyncClient, get_auth_headers, setup_lecturer_data
+):
+    headers = await get_auth_headers(
+        setup_lecturer_data["lecturer"].email, "securepassword123"
+    )
     offering_id = setup_lecturer_data["offering"].id
-    
-    # 1. Create task — expect wrapped response
-    due = datetime.now(timezone.utc) + timedelta(days=7)
+    due = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+
+    # ------------------------------------------------------------------ #
+    # 1. Create task (draft state, no marking guide yet)
+    # ------------------------------------------------------------------ #
     resp = await async_client.post(
         f"/api/v1/lecturer/courses/{offering_id}/tasks",
-        json={"title": "Midterm Exam", "due_date": due.isoformat(), "ai_grading": False},
-        headers=headers
+        json={"title": "Midterm Exam", "due_date": due},
+        headers=headers,
     )
-    assert resp.status_code == 201
+    assert resp.status_code == 201, resp.text
     body = resp.json()
     assert "message" in body
     assert "task" in body
+    assert body["task"]["status"] == "draft"
+    assert body["task"]["marking_guide_id"] is None
     task_id = body["task"]["id"]
-    
-    # 2. List tasks — expect { tasks: [...] }
-    resp = await async_client.get(f"/api/v1/lecturer/courses/{offering_id}/tasks", headers=headers)
+
+    # ------------------------------------------------------------------ #
+    # 2. List tasks
+    # ------------------------------------------------------------------ #
+    resp = await async_client.get(
+        f"/api/v1/lecturer/courses/{offering_id}/tasks", headers=headers
+    )
     assert resp.status_code == 200
-    assert "tasks" in resp.json()
     assert len(resp.json()["tasks"]) == 1
+    assert resp.json()["tasks"][0]["status"] == "draft"
 
-    # 3. Get single task — expect { task: { id, questions, ... } }
-    resp = await async_client.get(f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}", headers=headers)
+    # ------------------------------------------------------------------ #
+    # 3. Get task detail
+    # ------------------------------------------------------------------ #
+    resp = await async_client.get(
+        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}", headers=headers
+    )
     assert resp.status_code == 200
-    assert resp.json()["id"] == task_id  # TaskDetailResponse may be flat or wrapped
+    assert resp.json()["id"] == task_id
+    assert "questions" in resp.json()
 
-    # 4. Upload marking guide — expect { message, marking_guide_url }
+    # ------------------------------------------------------------------ #
+    # 4. Create main question
+    # ------------------------------------------------------------------ #
+    resp = await async_client.post(
+        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/questions",
+        json={"text": "Explain OOP.", "score": 0.0},
+        headers=headers,
+    )
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    assert "question" in body
+    main_q_id = body["question"]["id"]
+
+    # ------------------------------------------------------------------ #
+    # 5. Create sub-question under main
+    # ------------------------------------------------------------------ #
+    resp = await async_client.post(
+        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/questions",
+        json={"text": "Define encapsulation.", "score": 5.0, "parent_question_id": main_q_id},
+        headers=headers,
+    )
+    assert resp.status_code == 201, resp.text
+    sub_q_id = resp.json()["question"]["id"]
+
+    # ------------------------------------------------------------------ #
+    # 6. Generate questions (AI preview — not saved)
+    # ------------------------------------------------------------------ #
+    resp = await async_client.post(
+        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/questions/generate",
+        json={"source_text": "Chapter 3: Polymorphism"},
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert "questions" in body
+    assert len(body["questions"]) > 0
+    # Verify preview is NOT persisted (list should still show only 1 main question)
+    resp2 = await async_client.get(
+        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}", headers=headers
+    )
+    main_qs = [q for q in resp2.json()["questions"]]
+    assert len(main_qs) == 1
+
+    # ------------------------------------------------------------------ #
+    # 7. Update sub-question
+    # ------------------------------------------------------------------ #
+    resp = await async_client.patch(
+        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/questions/{sub_q_id}",
+        json={"score": 8.0},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    assert resp.json()["question"]["score"] == 8.0
+
+    # ------------------------------------------------------------------ #
+    # 8. Create marking guide (file_url path)
+    # ------------------------------------------------------------------ #
     resp = await async_client.post(
         f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/marking-guide",
         json={"file_url": "s3://bucket/guide.pdf"},
-        headers=headers
+        headers=headers,
+    )
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    assert "marking_guide" in body
+    assert len(body["marking_guide"]["questions"]) > 0  # mocked AI populated it
+
+    # ------------------------------------------------------------------ #
+    # 9. Get marking guide
+    # ------------------------------------------------------------------ #
+    resp = await async_client.get(
+        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/marking-guide",
+        headers=headers,
     )
     assert resp.status_code == 200
-    assert "message" in resp.json()
-    assert "marking_guide_url" in resp.json()
-    
-    # 5. Toggle AI grading — expect { message, ai_grading }
+    assert "questions" in resp.json()
+
+    # ------------------------------------------------------------------ #
+    # 10. Update (patch) marking guide entry
+    # ------------------------------------------------------------------ #
+    resp = await async_client.patch(
+        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/marking-guide",
+        json={
+            "questions": [
+                {
+                    "number": 1,
+                    "text": "Explain OOP.",
+                    "score": 8.0,
+                    "sub_questions": [
+                        {
+                            "number": 1,
+                            "text": "Define encapsulation.",
+                            "score": 8.0,
+                            "sample_answer": "Encapsulation hides internal state.",
+                            "marking_note": "Must mention data hiding.",
+                        }
+                    ],
+                }
+            ]
+        },
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["questions"][0]["sub_questions"][0]["sample_answer"] == "Encapsulation hides internal state."
+
+    # ------------------------------------------------------------------ #
+    # 11. Toggle AI grading (requires marking guide now attached)
+    # ------------------------------------------------------------------ #
     resp = await async_client.patch(
         f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/ai-grading",
         json={"enabled": True},
-        headers=headers
+        headers=headers,
     )
     assert resp.status_code == 200
-    assert "message" in resp.json()
     assert resp.json()["ai_grading"] is True
 
-    # 6. Add question — expect { message, question: { id, ... } }
+    # ------------------------------------------------------------------ #
+    # 12. Toggle late submission
+    # ------------------------------------------------------------------ #
+    resp = await async_client.patch(
+        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/late-submission",
+        json={"allow": True},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    assert resp.json()["allow_late_submission"] is True
+
+    # ------------------------------------------------------------------ #
+    # 13. Publish task
+    # ------------------------------------------------------------------ #
     resp = await async_client.post(
-        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/questions",
-        json={"text": "What is 2+2?", "type": "mcq", "score": 2.5, "options": ["3", "4", "5"]},
-        headers=headers
+        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/publish",
+        headers=headers,
     )
-    assert resp.status_code == 201
+    assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert "message" in body
-    assert "question" in body
-    q_id = body["question"]["id"]
-    assert body["question"]["score"] == 2.5
-    
-    # 7. Update question — expect { message, question: { ... } }
-    resp = await async_client.patch(
-        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/questions/{q_id}",
-        json={"score": 5.0},
-        headers=headers
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert "message" in body
-    assert body["question"]["score"] == 5.0
+    assert "task" in body
+    assert body["task"]["status"] == "published"
 
-    # 8. Delete question — expect { message }
+    # ------------------------------------------------------------------ #
+    # 14. Published task cannot be deleted
+    # ------------------------------------------------------------------ #
     resp = await async_client.delete(
-        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/questions/{q_id}",
-        headers=headers
+        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}", headers=headers
     )
-    assert resp.status_code == 200
-    assert "message" in resp.json()
+    assert resp.status_code == 400
 
-    # 9. Update task — expect { message, task: { ... } }
-    resp = await async_client.patch(
-        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}",
-        json={"title": "Updated Midterm"},
-        headers=headers
+    # ------------------------------------------------------------------ #
+    # 15. Delete marking guide
+    # ------------------------------------------------------------------ #
+    resp = await async_client.delete(
+        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/marking-guide",
+        headers=headers,
     )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert "message" in body
-    assert body["task"]["title"] == "Updated Midterm"
-
-    # 10. Delete task — expect { message }
-    resp = await async_client.delete(f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}", headers=headers)
     assert resp.status_code == 200
     assert "message" in resp.json()

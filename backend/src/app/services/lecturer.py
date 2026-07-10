@@ -12,6 +12,8 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 
+from datetime import datetime, UTC
+
 from arq import ArqRedis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +23,7 @@ from app.models.class_session import Attendance, ClassSession
 from app.models.course import CourseOffering
 from app.models.gradebook import GradebookEntry
 from app.models.material import Material
-from app.models.task import Question, Submission, Task
+from app.models.task import MarkingGuide, Question, Submission, Task
 from app.models.user import User
 from app.repositories.announcement import AnnouncementRepository
 from app.repositories.course import CourseRepository
@@ -31,8 +33,9 @@ from app.repositories.gradebook import GradebookRepository
 from app.repositories.material import MaterialRepository
 from app.repositories.session import AttendanceRepository, ClassSessionRepository
 from app.repositories.task import (
-    AnswerRepository,
+    MarkingGuideRepository,
     QuestionRepository,
+    SubQuestionGradeRepository,
     SubmissionRepository,
     TaskRepository,
 )
@@ -46,7 +49,10 @@ from app.schemas.task import (
     QuestionUpdate,
     TaskCreate,
     TaskUpdate,
+    MarkingGuideCreateRequest,
+    MarkingGuideUpdateRequest,
 )
+from app.services.task_ai import generate_questions_from_source, parse_marking_guide_from_source
 
 
 class LecturerService:
@@ -66,7 +72,8 @@ class LecturerService:
         self.task_repo = TaskRepository(session)
         self.question_repo = QuestionRepository(session)
         self.submission_repo = SubmissionRepository(session)
-        self.answer_repo = AnswerRepository(session)
+        self.marking_guide_repo = MarkingGuideRepository(session)
+        self.sub_question_grade_repo = SubQuestionGradeRepository(session)
         self.gradebook_repo = GradebookRepository(session)
         self.user_repo = UserRepository(session)
 
@@ -514,25 +521,19 @@ class LecturerService:
         self, lecturer: User, offering_id: uuid.UUID, payload: TaskCreate
     ) -> Task:
         offering = await self.get_assigned_offering(lecturer, offering_id)
-        if payload.ai_grading and not payload.marking_guide_url:
-            raise ValidationError(
-                "Cannot enable AI grading at creation time without providing a marking_guide_url."
-            )
         task = await self.task_repo.create(
             offering_id=offering_id,
             title=payload.title,
             description=payload.description,
             due_date=payload.due_date,
-            ai_grading=payload.ai_grading,
-            marking_guide_url=payload.marking_guide_url,
+            status="draft",
         )
         for q in payload.questions:
             await self.question_repo.create(
                 task_id=task.id,
                 text=q.text,
-                type=q.type.value,
                 score=q.score,
-                options=q.options,
+                parent_question_id=q.parent_question_id,
             )
         return task
 
@@ -553,13 +554,22 @@ class LecturerService:
         items = []
         for task in tasks:
             questions = await self.question_repo.list_by_task(task.id)
+            # score is derived from sub-questions. Sub-questions have parent_question_id != None
+            # or if flat, we just sum all scores. Let's sum only sub-questions for accuracy if hierarchy exists,
+            # or all if no hierarchy yet. Wait, in our schema, sub-questions carry the score.
+            total_score = sum(q.score for q in questions if q.parent_question_id is not None)
+            
+            # Count only main questions
+            main_q_count = len([q for q in questions if q.parent_question_id is None])
+            
             items.append({
                 "id": task.id,
                 "title": task.title,
                 "due_date": task.due_date,
-                "question_count": len(questions),
-                "total_score": sum(question.score for question in questions),
-                "ai_grading": task.ai_grading,
+                "status": task.status,
+                "question_count": main_q_count,
+                "total_score": total_score,
+                "allow_late_submission": task.allow_late_submission,
             })
         return {"tasks": items}
 
@@ -568,16 +578,42 @@ class LecturerService:
     ) -> dict:
         """Return lecturer-facing task detail response."""
         task = await self.get_task(lecturer, offering_id, task_id)
-        questions = await self.question_repo.list_by_task(task_id)
+        all_questions = await self.question_repo.list_by_task(task_id)
+
+        main_questions = [q for q in all_questions if q.parent_question_id is None]
+        sub_questions  = [q for q in all_questions if q.parent_question_id is not None]
+
+        q_details = []
+        for q_num, mq in enumerate(main_questions, start=1):
+            subs = [sq for sq in sub_questions if sq.parent_question_id == mq.id]
+            q_details.append({
+                "id": mq.id,
+                "task_id": mq.task_id,
+                "number": q_num,
+                "text": mq.text,
+                "score": sum(sq.score for sq in subs),
+                "sub_questions": [
+                    {
+                        "id": sq.id,
+                        "number": sub_num,
+                        "text": sq.text,
+                        "score": sq.score,
+                    }
+                    for sub_num, sq in enumerate(subs, start=1)
+                ],
+            })
+
         return {
             "id": task.id,
+            "offering_id": task.offering_id,
             "title": task.title,
             "description": task.description,
             "due_date": task.due_date,
-            "total_score": sum(question.score for question in questions),
-            "ai_grading": task.ai_grading,
-            "marking_guide_url": task.marking_guide_url,
-            "questions": questions,
+            "status": task.status,
+            "allow_late_submission": task.allow_late_submission,
+            "total_score": sum(q["score"] for q in q_details),
+            "marking_guide_id": task.marking_guide_id,
+            "questions": q_details,
         }
 
     async def update_task(
@@ -585,32 +621,125 @@ class LecturerService:
     ) -> Task:
         task = await self.get_task(lecturer, offering_id, task_id)
         updates = payload.model_dump(exclude_none=True)
-        # Guard: enabling AI grading requires marking guide
-        if (
-            updates.get("ai_grading")
-            and not task.marking_guide_url
-            and not updates.get("marking_guide_url")
-        ):
-            raise ValidationError("Cannot enable AI grading without a marking guide")
+        
+        # Check draft-only guard for non-allow_late_submission fields
+        guarded_fields = {"title", "description", "due_date", "session_id"}
+        if task.status != "draft" and any(k in guarded_fields for k in updates.keys()):
+            raise ValidationError("Cannot modify task details after publishing (except late submission toggle).")
+            
         return await self.task_repo.update(task, **updates)
 
     async def delete_task(self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID) -> None:
         task = await self.get_task(lecturer, offering_id, task_id)
+        if task.status != "draft":
+            raise ValidationError("Only draft tasks can be deleted.")
         await self.task_repo.delete(task)
 
-    async def upload_marking_guide(
-        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, file_url: str
-    ) -> Task:
+    async def publish_task(self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID) -> Task:
         task = await self.get_task(lecturer, offering_id, task_id)
-        return await self.task_repo.update(task, marking_guide_url=file_url)
+        if task.status != "draft":
+            raise ValidationError("Task is already published or closed.")
+        if not task.due_date:
+            raise ValidationError("Due date must be set before publishing.")
+            
+        all_questions = await self.question_repo.list_by_task(task_id)
+        main_questions = [q for q in all_questions if q.parent_question_id is None]
+        if not main_questions:
+            raise ValidationError("Task must have at least one question before publishing.")
+            
+        for mq in main_questions:
+            subs = [sq for sq in all_questions if sq.parent_question_id == mq.id]
+            if not subs:
+                raise ValidationError(f"Question '{mq.text[:30]}...' must have at least one sub-question.")
+                
+        return await self.task_repo.update(
+            task, 
+            status="published", 
+            published_at=datetime.now(UTC)
+        )
 
     async def toggle_ai_grading(
         self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, enabled: bool
     ) -> Task:
         task = await self.get_task(lecturer, offering_id, task_id)
-        if enabled and not task.marking_guide_url:
+        if enabled and not task.marking_guide_id:
             raise ValidationError("Cannot enable AI grading without a marking guide")
         return await self.task_repo.update(task, ai_grading=enabled)
+
+    async def set_late_submission(
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, allow: bool
+    ) -> Task:
+        task = await self.get_task(lecturer, offering_id, task_id)
+        return await self.task_repo.update(task, allow_late_submission=allow)
+
+    # -----------------------------------------------------------------------
+    # Marking Guide
+    # -----------------------------------------------------------------------
+
+    async def create_marking_guide(
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, payload: MarkingGuideCreateRequest
+    ) -> MarkingGuide:
+        task = await self.get_task(lecturer, offering_id, task_id)
+        if task.marking_guide_id:
+            raise ValidationError("Task already has a marking guide. Delete it to replace.")
+
+        if not payload.file_url and not payload.raw_text and not payload.questions:
+            raise ValidationError("Must provide file_url, raw_text, or questions.")
+
+        if payload.questions:
+            # Manual path — teacher provides the full MarkingGuideQuestion list directly
+            guide_questions = [q.model_dump() for q in payload.questions]
+        else:
+            # Document/text path — AI returns list[MarkingGuideQuestion] shape
+            guide_questions = await parse_marking_guide_from_source(
+                source_text=payload.raw_text, file_url=payload.file_url
+            )
+
+        guide = await self.marking_guide_repo.create(
+            task_id=task.id,
+            file_url=payload.file_url,
+            raw_text=payload.raw_text,
+            parsed_json=guide_questions,   # stored as list in the JSONB column
+        )
+
+        # Link to task
+        await self.task_repo.update(task, marking_guide_id=guide.id)
+        return guide
+
+    async def get_marking_guide(
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID
+    ) -> MarkingGuide:
+        task = await self.get_task(lecturer, offering_id, task_id)
+        if not task.marking_guide_id:
+            raise NotFoundError("No marking guide exists for this task.")
+        guide = await self.marking_guide_repo.get_by_id(task.marking_guide_id)
+        if not guide:
+            raise NotFoundError("Marking guide not found.")
+        return guide
+
+    async def update_marking_guide(
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, payload: MarkingGuideUpdateRequest
+    ) -> MarkingGuide:
+        """Atomic full-replace of the marking guide questions list."""
+        guide = await self.get_marking_guide(lecturer, offering_id, task_id)
+        guide_questions = [q.model_dump() for q in payload.questions]
+        return await self.marking_guide_repo.update(guide, parsed_json=guide_questions)
+
+    async def delete_marking_guide(
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID
+    ) -> None:
+        task = await self.get_task(lecturer, offering_id, task_id)
+        if not task.marking_guide_id:
+            raise ValidationError("No marking guide exists to delete.")
+            
+        guide = await self.marking_guide_repo.get_by_id(task.marking_guide_id)
+        if guide:
+            await self.marking_guide_repo.delete(guide)
+            
+        updates = {"marking_guide_id": None}
+        if task.ai_grading:
+            updates["ai_grading"] = False
+        await self.task_repo.update(task, **updates)
 
     # -----------------------------------------------------------------------
     # Questions
@@ -619,13 +748,15 @@ class LecturerService:
     async def create_question(
         self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, payload: QuestionCreate
     ) -> Question:
-        await self.get_task(lecturer, offering_id, task_id)
+        task = await self.get_task(lecturer, offering_id, task_id)
+        if task.status != "draft":
+            raise ValidationError("Cannot add questions to a published task.")
+            
         return await self.question_repo.create(
             task_id=task_id,
             text=payload.text,
-            type=payload.type.value,
             score=payload.score,
-            options=payload.options,
+            parent_question_id=payload.parent_question_id,
         )
 
     async def update_question(
@@ -636,7 +767,10 @@ class LecturerService:
         question_id: uuid.UUID,
         payload: QuestionUpdate,
     ) -> Question:
-        await self.get_task(lecturer, offering_id, task_id)
+        task = await self.get_task(lecturer, offering_id, task_id)
+        if task.status != "draft":
+            raise ValidationError("Cannot edit questions on a published task.")
+            
         question = await self.question_repo.get_by_id(question_id)
         if not question or question.task_id != task_id:
             raise NotFoundError("Question not found")
@@ -645,27 +779,48 @@ class LecturerService:
     async def delete_question(
         self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, question_id: uuid.UUID
     ) -> None:
-        await self.get_task(lecturer, offering_id, task_id)
+        task = await self.get_task(lecturer, offering_id, task_id)
+        if task.status != "draft":
+            raise ValidationError("Cannot delete questions from a published task.")
+            
         question = await self.question_repo.get_by_id(question_id)
         if not question or question.task_id != task_id:
             raise NotFoundError("Question not found")
         await self.question_repo.delete(question)
+
+    async def generate_questions(
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, payload
+    ) -> list[dict]:
+        task = await self.get_task(lecturer, offering_id, task_id)
+        if task.status != "draft":
+            raise ValidationError("Cannot generate questions for a published task.")
+            
+        if not payload.source_text and not payload.file_url:
+            raise ValidationError("Must provide either source_text or file_url.")
+            
+        # Returns preview JSON, NOT saved to DB
+        return await generate_questions_from_source(
+            source_text=payload.source_text, file_url=payload.file_url
+        )
 
     # -----------------------------------------------------------------------
     # Submissions
     # -----------------------------------------------------------------------
 
     async def list_submissions(
-        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, graded: bool | None = None
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, graded: bool | None = None, is_late: bool | None = None
     ) -> Sequence[Submission]:
         await self.get_task(lecturer, offering_id, task_id)
-        return await self.submission_repo.list_by_task(task_id, graded=graded)
+        return await self.submission_repo.list_by_task(task_id, graded=graded) # Note: repo might need is_late support
 
     async def list_submission_response(
-        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, graded: bool | None = None
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, graded: bool | None = None, is_late: bool | None = None
     ) -> dict:
         """Return lecturer-facing submission list response."""
         submissions = await self.list_submissions(lecturer, offering_id, task_id, graded=graded)
+        if is_late is not None:
+            submissions = [s for s in submissions if s.is_late == is_late]
+            
         items = []
         for submission in submissions:
             student = await self.user_repo.get_by_id(submission.student_id)
@@ -674,6 +829,7 @@ class LecturerService:
                 "student_id": submission.student_id,
                 "student_name": f"{student.first_name} {student.last_name}" if student else "Unknown",
                 "submitted_at": submission.submitted_at,
+                "is_late": submission.is_late,
                 "total_score": submission.total_score,
                 "grading_status": submission.grading_status,
             })
@@ -697,34 +853,63 @@ class LecturerService:
         payload: GradeSubmissionRequest,
     ) -> Submission:
         sub = await self.get_submission(lecturer, offering_id, task_id, submission_id)
-        total = 0.0
+        
         for grade_item in payload.grades:
-            answer = await self.answer_repo.get_by_submission_and_question(
-                submission_id, grade_item.question_id
+            grade_record = await self.sub_question_grade_repo.get_by_submission_and_question(
+                submission_id, grade_item.sub_question_id
             )
-            if not answer:
-                raise NotFoundError(
-                    f"Answer for question {grade_item.question_id} not found in this submission"
+            if not grade_record:
+                # If AI hasn't graded it, a record might not exist yet. Create it.
+                grade_record = await self.sub_question_grade_repo.create(
+                    submission_id=submission_id,
+                    question_id=grade_item.sub_question_id,
+                    marking_guide_id=sub.marking_guide_id,
+                    real_score=grade_item.real_score,
+                    feedback=grade_item.feedback,
                 )
-            await self.answer_repo.update(
-                answer, score=grade_item.score, feedback=grade_item.feedback
-            )
-            total += grade_item.score
+            else:
+                await self.sub_question_grade_repo.update(
+                    grade_record, real_score=grade_item.real_score, feedback=grade_item.feedback
+                )
+                
+        # Recompute total score
+        all_grades = await self.sub_question_grade_repo.list_by_submission(submission_id)
+        total = sum(g.real_score for g in all_grades if g.real_score is not None)
+        
         return await self.submission_repo.update(
             sub,
             total_score=total,
-            grading_status="manually_graded",
+            grading_status="manually_adjusted",
             graded_at=datetime.now(UTC),
         )
 
     async def approve_ai_grades(
-        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, submission_ids: list[uuid.UUID]
     ) -> int:
         await self.get_task(lecturer, offering_id, task_id)
-        drafts = await self.submission_repo.list_ai_draft(task_id)
-        for sub in drafts:
-            await self.submission_repo.update(sub, grading_status="ai_approved")
-        return len(drafts)
+        count = 0
+        for sub_id in submission_ids:
+            sub = await self.submission_repo.get_by_id(sub_id)
+            if not sub or sub.task_id != task_id:
+                continue
+                
+            grades = await self.sub_question_grade_repo.list_by_submission(sub_id)
+            for grade in grades:
+                if grade.ai_score is not None and grade.real_score is None:
+                    await self.sub_question_grade_repo.update(grade, real_score=grade.ai_score)
+                    
+            # Recompute total
+            all_grades = await self.sub_question_grade_repo.list_by_submission(sub_id)
+            total = sum(g.real_score for g in all_grades if g.real_score is not None)
+            
+            await self.submission_repo.update(
+                sub,
+                total_score=total,
+                grading_status="approved",
+                graded_at=datetime.now(UTC),
+            )
+            count += 1
+        return count
 
     # -----------------------------------------------------------------------
     # Gradebook

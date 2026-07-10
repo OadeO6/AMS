@@ -75,6 +75,7 @@ class SemesterCreate(BaseModel):
     name: str = Field(..., max_length=10)  # e.g., "first" or "second"
     start_date: date
     end_date: date
+    is_active: bool = False
 
 
 class SemesterUpdate(BaseModel):

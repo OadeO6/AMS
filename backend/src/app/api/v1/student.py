@@ -20,9 +20,8 @@ from app.schemas.session import SessionListResponse
 from app.schemas.student import (
     StudentAttendanceResponse,
     StudentTaskDetailResponse,
-    SubmitTaskRequest,
 )
-from app.schemas.task import StudentGradeListResponse
+from app.schemas.task import StudentGradeListResponse, SubmitTaskRequest
 from app.schemas.task import StudentTaskListResponse, SubmitTaskResponse
 from app.schemas.analytics import StudentGlobalAnalytics, StudentCourseAnalytics
 from app.services.course import CourseService
@@ -152,11 +151,9 @@ async def submit_task(
     session: DBSession,
 ):
     svc = StudentService(session)
-    # Answers data must be dicts
-    answers_data = [ans.model_dump() for ans in payload.answers]
-    sub = await svc.submit_task(current_user, offering_id, task_id, answers_data)
+    sub = await svc.submit_task(current_user, offering_id, task_id, payload.file_url)
     from app.schemas.task import SubmissionResponse
-    return SubmitTaskResponse(message="Success", submission=SubmissionResponse.model_validate(sub))
+    return SubmitTaskResponse(message="Task submitted", submission=SubmissionResponse.model_validate(sub))
 
 
 # ---------------------------------------------------------------------------

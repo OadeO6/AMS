@@ -7,12 +7,14 @@ from pydantic import BaseModel, ConfigDict
 
 from app.schemas.gradebook import GradebookEntryResponse
 from app.schemas.session import AttendanceResponse
-from app.schemas.task import QuestionResponse, SubmissionResponse, TaskResponse
+from app.schemas.task import QuestionDetailResponse, SubmissionResponse, TaskResponse
 
 
 class StudentTaskDetailResponse(TaskResponse):
     model_config = ConfigDict()
-    questions: list[QuestionResponse]
+    total_score: float
+    questions: list[QuestionDetailResponse]
+    submission: dict | None = None
 
 
 class AnswerSubmit(BaseModel):

@@ -25,8 +25,37 @@ from app.schemas.session import (
     SessionCreateResponse, SessionListResponse, AttendanceMarkResponse
 )
 from app.schemas.task import (
-    AIGradingToggleRequest, GradeSubmissionRequest, MarkingGuideUploadRequest, QuestionCreate, QuestionResponse, QuestionUpdate, SubmissionResponse, TaskCreate, TaskResponse, TaskUpdate,
-    TaskCreateResponse, TaskListResponse, TaskDetailResponse, TaskUpdateResponse, MarkingGuideResponse, AIGradingToggleResponse, QuestionCreateResponse, QuestionUpdateResponse, SubmissionListResponse, GradeSubmissionResponse, ApproveAIGradesResponse, ApproveAIGradesRequest
+    AIGradingToggleRequest,
+    GradeSubmissionRequest,
+    QuestionCreate,
+    QuestionResponse,
+    QuestionUpdate,
+    SubmissionResponse,
+    SubmissionDetailResponse,
+    TaskCreate,
+    TaskResponse,
+    TaskUpdate,
+    TaskCreateResponse,
+    TaskListResponse,
+    TaskDetailResponse,
+    TaskUpdateResponse,
+    MarkingGuideResponse,
+    AIGradingToggleResponse,
+    QuestionCreateResponse,
+    QuestionUpdateResponse,
+    SubmissionListResponse,
+    GradeSubmissionResponse,
+    ApproveAIGradesResponse,
+    ApproveAIGradesRequest,
+    PublishTaskResponse,
+    GenerateQuestionsRequest,
+    GenerateQuestionsResponse,
+    MarkingGuideCreateRequest,
+    MarkingGuideCreateResponse,
+    MarkingGuideUpdateRequest,
+    LateSubmissionToggleRequest,
+    LateSubmissionToggleResponse,
+    PublishedTaskInfo,
 )
 from app.schemas.course import (
     CourseOfferingResponse, CourseRegistrationStatusUpdate, LecturerCourseListResponse, LecturerCourseDetailResponse, CourseStudentListResponse
@@ -196,7 +225,7 @@ async def create_task(
 ):
     svc = LecturerService(session)
     task = await svc.create_task(current_user, offering_id, payload)
-    return TaskCreateResponse(message="Task created", task=task)
+    return TaskCreateResponse(message="Task created", task=TaskResponse.model_validate(task))
 
 
 @router.get("/courses/{offering_id}/tasks", response_model=TaskListResponse)
@@ -236,17 +265,19 @@ async def delete_task(
     return MessageResponse(message="Task deleted")
 
 
-@router.post("/courses/{offering_id}/tasks/{task_id}/marking-guide", response_model=MarkingGuideResponse)
-async def upload_marking_guide(
+@router.post("/courses/{offering_id}/tasks/{task_id}/publish", response_model=PublishTaskResponse)
+async def publish_task(
     offering_id: uuid.UUID,
     task_id: uuid.UUID,
-    payload: MarkingGuideUploadRequest,
     current_user: AuthorizedLecturer,
     session: DBSession,
 ):
     svc = LecturerService(session)
-    res = await svc.upload_marking_guide(current_user, offering_id, task_id, payload.file_url)
-    return MarkingGuideResponse(message="Marking guide uploaded", marking_guide_url=payload.file_url)
+    task = await svc.publish_task(current_user, offering_id, task_id)
+    return PublishTaskResponse(
+        message="Task published successfully",
+        task=PublishedTaskInfo.model_validate(task)
+    )
 
 
 @router.patch("/courses/{offering_id}/tasks/{task_id}/ai-grading", response_model=AIGradingToggleResponse)
@@ -259,7 +290,20 @@ async def toggle_ai_grading(
 ):
     svc = LecturerService(session)
     res = await svc.toggle_ai_grading(current_user, offering_id, task_id, payload.enabled)
-    return AIGradingToggleResponse(message="AI Grading toggled", ai_grading=payload.enabled)
+    return AIGradingToggleResponse(message="AI Grading toggled", ai_grading=res.ai_grading)
+
+
+@router.patch("/courses/{offering_id}/tasks/{task_id}/late-submission", response_model=LateSubmissionToggleResponse)
+async def toggle_late_submission(
+    offering_id: uuid.UUID,
+    task_id: uuid.UUID,
+    payload: LateSubmissionToggleRequest,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+):
+    svc = LecturerService(session)
+    res = await svc.set_late_submission(current_user, offering_id, task_id, payload.allow)
+    return LateSubmissionToggleResponse(message="Late submission toggled", allow_late_submission=res.allow_late_submission)
 
 
 # ---------------------------------------------------------------------------
@@ -317,6 +361,113 @@ async def delete_question(
     return MessageResponse(message="Question deleted")
 
 
+@router.post(
+    "/courses/{offering_id}/tasks/{task_id}/questions/generate",
+    response_model=GenerateQuestionsResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def generate_questions(
+    offering_id: uuid.UUID,
+    task_id: uuid.UUID,
+    payload: GenerateQuestionsRequest,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+):
+    svc = LecturerService(session)
+    questions = await svc.generate_questions(current_user, offering_id, task_id, payload)
+    return GenerateQuestionsResponse(questions=questions)
+
+
+# ---------------------------------------------------------------------------
+# Marking Guide
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/courses/{offering_id}/tasks/{task_id}/marking-guide",
+    response_model=MarkingGuideCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_marking_guide(
+    offering_id: uuid.UUID,
+    task_id: uuid.UUID,
+    payload: MarkingGuideCreateRequest,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+):
+    svc = LecturerService(session)
+    guide = await svc.create_marking_guide(current_user, offering_id, task_id, payload)
+    guide_response = MarkingGuideResponse.model_validate({
+        "id": guide.id,
+        "task_id": guide.task_id,
+        "file_url": guide.file_url,
+        "raw_text": guide.raw_text,
+        "questions": guide.parsed_json or [],
+        "created_at": guide.created_at,
+    })
+    return MarkingGuideCreateResponse(message="Marking guide created", marking_guide=guide_response)
+
+
+@router.get(
+    "/courses/{offering_id}/tasks/{task_id}/marking-guide",
+    response_model=MarkingGuideResponse,
+)
+async def get_marking_guide(
+    offering_id: uuid.UUID,
+    task_id: uuid.UUID,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+):
+    svc = LecturerService(session)
+    guide = await svc.get_marking_guide(current_user, offering_id, task_id)
+    return MarkingGuideResponse.model_validate({
+        "id": guide.id,
+        "task_id": guide.task_id,
+        "file_url": guide.file_url,
+        "raw_text": guide.raw_text,
+        "questions": guide.parsed_json or [],
+        "created_at": guide.created_at,
+    })
+
+
+@router.patch(
+    "/courses/{offering_id}/tasks/{task_id}/marking-guide",
+    response_model=MarkingGuideResponse,
+)
+async def update_marking_guide(
+    offering_id: uuid.UUID,
+    task_id: uuid.UUID,
+    payload: MarkingGuideUpdateRequest,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+):
+    svc = LecturerService(session)
+    guide = await svc.update_marking_guide(current_user, offering_id, task_id, payload)
+    return MarkingGuideResponse.model_validate({
+        "id": guide.id,
+        "task_id": guide.task_id,
+        "file_url": guide.file_url,
+        "raw_text": guide.raw_text,
+        "questions": guide.parsed_json or [],
+        "created_at": guide.created_at,
+    })
+
+
+@router.delete(
+    "/courses/{offering_id}/tasks/{task_id}/marking-guide",
+    response_model=MessageResponse,
+)
+async def delete_marking_guide(
+    offering_id: uuid.UUID,
+    task_id: uuid.UUID,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+):
+    svc = LecturerService(session)
+    await svc.delete_marking_guide(current_user, offering_id, task_id)
+    return MessageResponse(message="Marking guide deleted")
+
+
 # ---------------------------------------------------------------------------
 # Submissions
 # ---------------------------------------------------------------------------
@@ -331,8 +482,9 @@ async def list_submissions(
     current_user: AuthorizedLecturer,
     session: DBSession,
     graded: bool | None = Query(None),
+    is_late: bool | None = Query(None),
 ):
-    return await LecturerService(session).list_submission_response(current_user, offering_id, task_id, graded=graded)
+    return await LecturerService(session).list_submission_response(current_user, offering_id, task_id, graded=graded, is_late=is_late)
 
 
 @router.get(
@@ -373,12 +525,12 @@ async def grade_submission(
 async def approve_ai_grades(
     offering_id: uuid.UUID,
     task_id: uuid.UUID,
+    payload: ApproveAIGradesRequest,
     current_user: AuthorizedLecturer,
     session: DBSession,
-    payload: ApproveAIGradesRequest | None = None,
 ):
     svc = LecturerService(session)
-    count = await svc.approve_ai_grades(current_user, offering_id, task_id)
+    count = await svc.approve_ai_grades(current_user, offering_id, task_id, payload.submission_ids)
     return ApproveAIGradesResponse(message="AI Grades approved", approved=count)
 
 

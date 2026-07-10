@@ -105,11 +105,10 @@ class MarkingGuideRepository(BaseRepository[MarkingGuide]):
         )
         return result.all()
 
-    async def get_active_for_task(self, task_id: uuid.UUID) -> MarkingGuide | None:
+    async def get_by_task(self, task_id: uuid.UUID) -> MarkingGuide | None:
+        """Return the single MarkingGuide for a task (1:1 design)."""
         return await self._session.scalar(
-            select(MarkingGuide).where(
-                and_(MarkingGuide.task_id == task_id, MarkingGuide.status == "active")
-            )
+            select(MarkingGuide).where(MarkingGuide.task_id == task_id)
         )
 
 

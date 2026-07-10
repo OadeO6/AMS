@@ -103,15 +103,15 @@ class CourseService:
                 semester_name = off.semester.name
             
             lecturers_data = []
-            for l in getattr(off, "lecturers", []):
-                if getattr(l, "lecturer", None) and getattr(l.lecturer, "user", None):
-                    u = l.lecturer.user
+            for assignment in getattr(off, "lecturers", []):
+                lecturer = getattr(assignment, "lecturer", None)
+                if lecturer:
                     lecturers_data.append({
-                        "id": u.id,
-                        "first_name": u.first_name,
-                        "last_name": u.last_name,
-                        "name": f"{u.first_name} {u.last_name}" if u.first_name else None,
-                        "staff_id": l.lecturer.staff_id,
+                        "id": lecturer.id,
+                        "first_name": lecturer.first_name,
+                        "last_name": lecturer.last_name,
+                        "name": f"{lecturer.first_name} {lecturer.last_name}" if lecturer.first_name else None,
+                        "staff_id": lecturer.staff_id,
                     })
 
             offerings_data.append({

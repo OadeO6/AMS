@@ -20,7 +20,7 @@ from app.models.class_session import Attendance, ClassSession
 from app.models.course import CourseRegistration
 from app.models.gradebook import GradebookEntry
 from app.models.material import Material
-from app.models.task import Answer, Question, Submission, Task
+from app.models.task import Question, Submission, Task
 from app.models.user import User
 from app.repositories.announcement import AnnouncementRepository, AnnouncementViewRepository
 from app.repositories.academic import AcademicSessionRepository, SemesterRepository
@@ -30,7 +30,7 @@ from app.repositories.department import DepartmentRepository
 from app.repositories.gradebook import GradebookRepository
 from app.repositories.material import MaterialRepository
 from app.repositories.session import AttendanceRepository, ClassSessionRepository
-from app.repositories.task import AnswerRepository, QuestionRepository, SubmissionRepository, TaskRepository
+from app.repositories.task import QuestionRepository, SubmissionRepository, TaskRepository
 from app.repositories.user import UserRepository
 
 
@@ -55,7 +55,6 @@ class StudentService:
         self.task_repo = TaskRepository(session)
         self.question_repo = QuestionRepository(session)
         self.submission_repo = SubmissionRepository(session)
-        self.answer_repo = AnswerRepository(session)
         self.gradebook_repo = GradebookRepository(session)
 
     def _extract_session_start_year(self, session_name: str | None) -> int | None:
@@ -300,55 +299,89 @@ class StudentService:
     async def get_task(
         self, student: User, offering_id: uuid.UUID, task_id: uuid.UUID
     ) -> dict:
-        """Get a single task along with its questions."""
+        """Get a single task along with its labelled, hierarchical questions."""
         await self._ensure_registered_and_approved(student, offering_id)
         task = await self.task_repo.get_by_id(task_id)
         if not task or task.offering_id != offering_id:
             raise NotFoundError("Task not found")
-        
-        questions = await self.question_repo.list_by_task(task_id)
-        
-        response_data = {
+
+        all_questions = await self.question_repo.list_by_task(task_id)
+        main_qs = [q for q in all_questions if q.parent_question_id is None]
+        sub_qs  = [q for q in all_questions if q.parent_question_id is not None]
+
+        q_details = []
+        for q_num, mq in enumerate(main_qs, start=1):
+            subs = [sq for sq in sub_qs if sq.parent_question_id == mq.id]
+            q_details.append({
+                "id": mq.id,
+                "task_id": mq.task_id,
+                "number": q_num,
+                "text": mq.text,
+                "score": sum(sq.score for sq in subs),
+                "sub_questions": [
+                    {
+                        "id": sq.id,
+                        "number": sub_num,
+                        "text": sq.text,
+                        "score": sq.score,
+                    }
+                    for sub_num, sq in enumerate(subs, start=1)
+                ],
+            })
+
+        return {
             "id": task.id,
             "offering_id": task.offering_id,
             "title": task.title,
             "description": task.description,
             "due_date": task.due_date,
+            "status": task.status,
+            "published_at": task.published_at,
+            "allow_late_submission": task.allow_late_submission,
             "ai_grading": task.ai_grading,
-            "marking_guide_url": task.marking_guide_url,
+            "marking_guide_id": task.marking_guide_id,
             "created_at": task.created_at,
-            "questions": questions
+            "questions": q_details,
         }
-        return response_data
 
     async def get_task_detail_response(
         self, student: User, offering_id: uuid.UUID, task_id: uuid.UUID
     ) -> dict:
-        """Return task detail response for a student."""
+        """Return task detail response for a student, including submission status."""
         task_data = await self.get_task(student, offering_id, task_id)
-        questions = await self.question_repo.list_by_task(task_id)
         submission = await self.submission_repo.get_by_student_and_task(student.id, task_id)
+        total_score = sum(
+            q["score"] for q in task_data["questions"]
+        )
         return {
             **task_data,
-            "total_score": sum(question.score for question in questions),
-            "questions": questions,
+            "total_score": total_score,
             "submission": {
+                "id": submission.id,
                 "submitted_at": submission.submitted_at,
-                "answers": [],
+                "grading_status": submission.grading_status,
+                "total_score": submission.total_score,
             } if submission else None,
         }
 
     async def submit_task(
-        self, student: User, offering_id: uuid.UUID, task_id: uuid.UUID, answers_data: list[dict]
+        self, student: User, offering_id: uuid.UUID, task_id: uuid.UUID, file_url: str
     ) -> Submission:
-        """Submit answers for a task."""
+        """Submit a file for a task."""
         await self._ensure_registered_and_approved(student, offering_id)
         task = await self.task_repo.get_by_id(task_id)
         if not task or task.offering_id != offering_id:
             raise NotFoundError("Task not found")
+            
+        if task.status != "published":
+            raise ValidationError("Task is not open for submission.")
 
-        if datetime.now(UTC) > task.due_date:
-            raise ValidationError("Task submission deadline has passed")
+        now_time = datetime.now(UTC)
+        is_late = False
+        if task.due_date and now_time > task.due_date:
+            if not task.allow_late_submission:
+                raise ValidationError("Task submission deadline has passed and late submissions are not allowed.")
+            is_late = True
 
         # Ensure no existing submission
         existing = await self._session.scalars(
@@ -361,22 +394,18 @@ class StudentService:
             raise ValidationError("You have already submitted this task")
 
         # Create submission
-        grading_status = "ai_draft" if task.ai_grading else "ungraded"
+        grading_status = "ai_graded" if task.ai_grading else "ungraded"
+        
+        # If AI grading is enabled, the actual scoring will be done by a background worker using task.marking_guide_id.
         sub = await self.submission_repo.create(
             task_id=task_id,
             student_id=student.id,
-            submitted_at=datetime.now(UTC),
+            file_url=file_url,
+            is_late=is_late,
+            marking_guide_id=task.marking_guide_id,
+            submitted_at=now_time,
             grading_status=grading_status
         )
-
-        for ans in answers_data:
-            await self.answer_repo.create(
-                submission_id=sub.id,
-                question_id=uuid.UUID(ans["question_id"]),
-                selected_option=ans.get("selected_option"),
-                text_answer=ans.get("text_answer"),
-                file_url=ans.get("file_url")
-            )
             
         return sub
 
@@ -394,7 +423,7 @@ class StudentService:
         query = select(Submission).join(Task).where(
             Task.offering_id == offering_id,
             Submission.student_id == student.id,
-            Submission.grading_status.in_(["ai_approved", "manually_graded"])
+            Submission.grading_status.in_(["approved", "manually_adjusted"])
         )
         submissions = (await self._session.scalars(query)).all()
         

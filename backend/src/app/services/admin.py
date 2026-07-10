@@ -154,12 +154,15 @@ class AdminService:
         
         # Create semesters inside
         for sem_data in payload.semesters:
-            await self.semesters.create(
+            kwargs = dict(
                 academic_session_id=session_obj.id,
                 name=sem_data.name,
                 start_date=sem_data.start_date,
                 end_date=sem_data.end_date,
             )
+            if sem_data.is_active:
+                kwargs["is_active"] = True
+            await self.semesters.create(**kwargs)
         
         # Return eagerly mapped
         full_session = await self.sessions.get_with_semesters(session_obj.id)

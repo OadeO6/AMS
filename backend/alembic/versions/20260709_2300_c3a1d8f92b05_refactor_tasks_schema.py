@@ -1,7 +1,7 @@
-"""Refactor tasks schema — lifecycle, versioned marking guides, dual-score grading.
+"""Refactor tasks schema — lifecycle, 1:1 marking guide, dual-score grading.
 
 Revision ID: c3a1d8f92b05
-Revises: 20260704_1127_d2d77b6c3782_add_tutor_tables
+Revises: d2d77b6c3782
 Create Date: 2026-07-09 23:00:00
 
 Changes
@@ -12,11 +12,11 @@ Changes
     - ADD    status VARCHAR(20) DEFAULT 'draft'
     - ADD    published_at TIMESTAMPTZ
     - ADD    allow_late_submission BOOLEAN DEFAULT false
-    - ADD    ai_grading kept (no structural change)
-    - ADD    active_marking_guide_id UUID FK → marking_guides.id  (added after table creation)
+    - ADD    marking_guide_id UUID FK → marking_guides.id  (added after table creation to break cycle)
 
 2.  CREATE TABLE marking_guides
-    - id, task_id FK, file_url, parsed_json JSONB, status, created_at, updated_at
+    - id, task_id FK, file_url, raw_text, parsed_json JSONB, created_at, updated_at
+    - NOTE: no 'status' column — 1:1 relationship, no versioning
 
 3.  questions
     - DROP   type
@@ -31,7 +31,6 @@ Changes
         ai_draft        → ai_graded
         ai_approved     → approved
         manually_graded → manually_adjusted
-    - ALTER  server_default to 'ungraded' (was already 'ungraded', no-op)
 
 5.  CREATE TABLE sub_question_grades
     - id, submission_id FK, question_id FK, marking_guide_id FK,
@@ -49,7 +48,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision = "c3a1d8f92b05"
-down_revision = "20260704_1127_d2d77b6c3782"
+down_revision = "d2d77b6c3782"
 branch_labels = None
 depends_on = None
 
@@ -93,6 +92,7 @@ def upgrade() -> None:
 
     # ------------------------------------------------------------------
     # 2. Create marking_guides BEFORE adding the FK on tasks
+    #    Simple 1:1 design — no status column, no versioning.
     # ------------------------------------------------------------------
     op.create_table(
         "marking_guides",
@@ -100,7 +100,7 @@ def upgrade() -> None:
             "id",
             postgresql.UUID(as_uuid=True),
             primary_key=True,
-            default=None,  # handled by Python-side uuid4
+            default=None,
         ),
         sa.Column(
             "task_id",
@@ -109,13 +109,8 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("file_url", sa.String(1000), nullable=True),
+        sa.Column("raw_text", sa.Text(), nullable=True),
         sa.Column("parsed_json", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
-        sa.Column(
-            "status",
-            sa.String(20),
-            nullable=False,
-            server_default="pending_preview",
-        ),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -129,27 +124,27 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
         ),
     )
-    op.create_index("ix_marking_guides_task_id", "marking_guides", ["task_id"])
+    op.create_index("ix_marking_guides_task_id", "marking_guides", ["task_id"], unique=True)
 
     # ------------------------------------------------------------------
-    # 1d. Add active_marking_guide_id FK to tasks (use_alter breaks cycle)
+    # 1d. Add marking_guide_id FK to tasks (separate from table creation
+    #     to break the circular reference tasks ↔ marking_guides)
     # ------------------------------------------------------------------
     op.add_column(
         "tasks",
         sa.Column(
-            "active_marking_guide_id",
+            "marking_guide_id",
             postgresql.UUID(as_uuid=True),
             nullable=True,
         ),
     )
     op.create_foreign_key(
-        "fk_tasks_active_guide",
+        "fk_tasks_marking_guide",
         "tasks",
         "marking_guides",
-        ["active_marking_guide_id"],
+        ["marking_guide_id"],
         ["id"],
         ondelete="SET NULL",
-        # use_alter is implicit when the FK is created separately from the table
     )
 
     # ------------------------------------------------------------------
@@ -170,7 +165,7 @@ def upgrade() -> None:
     op.create_index("ix_questions_parent_question_id", "questions", ["parent_question_id"])
 
     # ------------------------------------------------------------------
-    # 4. Extend submissions: is_late, file_url, marking_guide_id
+    # 4. Extend submissions
     # ------------------------------------------------------------------
     op.add_column(
         "submissions",
@@ -195,9 +190,7 @@ def upgrade() -> None:
         ),
     )
 
-    # Data migration: rename grading_status values to match new enum.
-    # Existing data (dev/test only — see Q3 response) is migrated here.
-    # Order matters: rename 'manually_graded' first to avoid clashing with interim names.
+    # Data migration: rename grading_status values
     op.execute(
         """
         UPDATE submissions
@@ -205,7 +198,7 @@ def upgrade() -> None:
             WHEN 'ai_draft'        THEN 'ai_graded'
             WHEN 'ai_approved'     THEN 'approved'
             WHEN 'manually_graded' THEN 'manually_adjusted'
-            ELSE grading_status   -- 'ungraded' stays as-is
+            ELSE grading_status
         END
         """
     )
@@ -265,10 +258,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # ------------------------------------------------------------------
-    # Reverse order of upgrade
-    # ------------------------------------------------------------------
-
     # 6 (reverse): Recreate answers table
     op.create_table(
         "answers",
@@ -298,7 +287,7 @@ def downgrade() -> None:
     op.drop_index("ix_sqg_submission_id", table_name="sub_question_grades")
     op.drop_table("sub_question_grades")
 
-    # 4 (reverse): Remove columns from submissions + reverse data migration
+    # 4 (reverse)
     op.execute(
         """
         UPDATE submissions
@@ -323,16 +312,12 @@ def downgrade() -> None:
     )
     op.add_column(
         "questions",
-        sa.Column(
-            "options",
-            postgresql.ARRAY(sa.String()),
-            nullable=True,
-        ),
+        sa.Column("options", postgresql.ARRAY(sa.String()), nullable=True),
     )
 
     # 1d (reverse): Drop tasks FK + column before dropping marking_guides
-    op.drop_constraint("fk_tasks_active_guide", "tasks", type_="foreignkey")
-    op.drop_column("tasks", "active_marking_guide_id")
+    op.drop_constraint("fk_tasks_marking_guide", "tasks", type_="foreignkey")
+    op.drop_column("tasks", "marking_guide_id")
 
     # 2 (reverse): Drop marking_guides
     op.drop_index("ix_marking_guides_task_id", table_name="marking_guides")
@@ -344,7 +329,6 @@ def downgrade() -> None:
     op.drop_column("tasks", "status")
 
     # 1b (reverse): Restore due_date as NOT NULL
-    # NOTE: This will fail if any row has due_date = NULL. On downgrade, set a sentinel.
     op.execute("UPDATE tasks SET due_date = now() WHERE due_date IS NULL")
     op.alter_column("tasks", "due_date", existing_type=sa.DateTime(timezone=True), nullable=False)
 

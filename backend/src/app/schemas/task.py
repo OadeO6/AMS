@@ -1,9 +1,24 @@
+"""Task schemas — single source of truth for all question and marking guide shapes.
+
+Design principles
+-----------------
+- **One base, many extensions.** SubQuestionBase and QuestionBase are the universal
+  contracts. All other question-related schemas extend them rather than duplicating fields.
+- **Marking guide mirrors question structure.** MarkingGuideSubQuestion extends
+  SubQuestionBase (adds sample_answer + marking_note). MarkingGuideQuestion mirrors
+  QuestionBase with its extended sub_questions list.
+- **DB-aware variants add IDs only.** SubQuestionResponse / QuestionDetailResponse
+  extend the base shapes purely to add the DB id. No field duplication.
+- **number over UUID at the API boundary.** Human-readable integer numbers (1, 2, ...)
+  are used at every API response level. UUIDs are present only where a caller needs
+  to reference a specific record (e.g. create sub-question, grade a sub-question).
+"""
+
 from __future__ import annotations
 
 import uuid
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,17 +34,224 @@ class TaskStatus(StrEnum):
     closed = "closed"
 
 
-class MarkingGuideStatus(StrEnum):
-    pending_preview = "pending_preview"
-    active = "active"
-    archived = "archived"
-
-
 class GradingStatus(StrEnum):
     ungraded = "ungraded"
     ai_graded = "ai_graded"
     approved = "approved"
     manually_adjusted = "manually_adjusted"
+
+
+# ---------------------------------------------------------------------------
+# Question — universal base shapes (single source of truth)
+# ---------------------------------------------------------------------------
+
+
+class SubQuestionBase(BaseModel):
+    """Universal sub-question shape.
+
+    Used directly in AI generation previews, and extended by:
+    - SubQuestionResponse  (adds DB id)
+    - MarkingGuideSubQuestion (adds sample_answer + marking_note)
+    """
+
+    number: int    # 1-indexed within the parent question. "1.{number}" gives the display label.
+    text: str
+    score: float
+
+
+class QuestionBase(BaseModel):
+    """Universal main question shape — the single source of truth for question structure.
+
+    Used directly in AI generation previews, and extended by:
+    - QuestionDetailResponse  (adds DB id + task_id)
+    - MarkingGuideQuestion    (overrides sub_questions with MarkingGuideSubQuestion list)
+    """
+
+    number: int    # 1-indexed within the task. "Q{number}" gives the display label.
+    text: str
+    score: float   # Sum of sub-question scores; service computes this.
+    sub_questions: list[SubQuestionBase] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Question — DB-aware responses (base + DB identifiers)
+# ---------------------------------------------------------------------------
+
+
+class SubQuestionResponse(SubQuestionBase):
+    """Sub-question with its DB id. Used in task detail views and grading contexts."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+
+
+class QuestionDetailResponse(QuestionBase):
+    """Main question with DB id and nested DB-aware sub-questions.
+    Used in TaskDetailResponse for both lecturer and student views.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    task_id: uuid.UUID
+    sub_questions: list[SubQuestionResponse] = Field(default_factory=list)  # type: ignore[assignment]
+
+
+class QuestionResponse(BaseModel):
+    """Flat question response returned after create / update.
+
+    Does not include number (requires ordering knowledge) or nested sub_questions.
+    Used only in QuestionCreateResponse / QuestionUpdateResponse.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    task_id: uuid.UUID
+    parent_question_id: uuid.UUID | None
+    text: str
+    score: float
+
+
+# ---------------------------------------------------------------------------
+# Question — Create / Update requests
+# ---------------------------------------------------------------------------
+
+
+class QuestionCreate(BaseModel):
+    """Create a question.
+
+    Leave parent_question_id null to create a main question.
+    Set parent_question_id to create a sub-question under an existing main question.
+    """
+
+    model_config = ConfigDict()
+
+    text: str
+    score: float = 0.0
+    parent_question_id: uuid.UUID | None = None
+
+
+class QuestionUpdate(BaseModel):
+    model_config = ConfigDict()
+
+    text: str | None = None
+    score: float | None = None
+
+
+class QuestionCreateResponse(BaseModel):
+    message: str
+    question: QuestionResponse
+
+
+class QuestionUpdateResponse(BaseModel):
+    message: str
+    question: QuestionResponse
+
+
+# ---------------------------------------------------------------------------
+# Question — AI generation (preview only, uses QuestionBase directly)
+# ---------------------------------------------------------------------------
+
+
+class GenerateQuestionsRequest(BaseModel):
+    """Exactly one of source_text or file_url must be provided."""
+
+    model_config = ConfigDict()
+
+    source_text: str | None = None
+    file_url: str | None = None
+
+
+class GenerateQuestionsResponse(BaseModel):
+    """Preview-only generated questions. Not persisted until teacher explicitly saves.
+
+    Uses QuestionBase directly — the shape is identical to what the persisted
+    QuestionDetailResponse returns, except without DB ids. This means the frontend
+    can render a preview using the same component as the real task detail.
+    """
+
+    questions: list[QuestionBase]
+
+
+# ---------------------------------------------------------------------------
+# Marking Guide — extends question base shapes (no duplication)
+# ---------------------------------------------------------------------------
+
+
+class MarkingGuideSubQuestion(SubQuestionBase):
+    """Sub-question extended with marking rubric.
+
+    Mirrors SubQuestionBase exactly — adds sample_answer and marking_note.
+    The number, text, and score fields are the same as the task's sub-question.
+    """
+
+    sample_answer: str
+    marking_note: str | None = None
+
+
+class MarkingGuideQuestion(BaseModel):
+    """Main question with marked sub-questions.
+
+    Mirrors QuestionBase exactly — the sub_questions list holds
+    MarkingGuideSubQuestion entries instead of SubQuestionBase.
+    """
+
+    number: int
+    text: str
+    score: float   # Sum of sub-question scores
+    sub_questions: list[MarkingGuideSubQuestion] = Field(default_factory=list)
+
+
+class MarkingGuideCreateRequest(BaseModel):
+    """Create a marking guide.
+
+    Two paths — at least one must be provided:
+    - **Document path:** provide file_url or raw_text — AI parses it and returns structured questions.
+    - **Manual path:** provide questions — teacher fills in marking rubric directly (no AI parsing).
+    """
+
+    model_config = ConfigDict()
+
+    file_url: str | None = None
+    raw_text: str | None = None
+    questions: list[MarkingGuideQuestion] | None = None   # manual path
+
+
+class MarkingGuideUpdateRequest(BaseModel):
+    """Atomically replace the marking guide content.
+
+    Provide the full updated questions array. Only sub-questions with sample_answer
+    set will be meaningful — sub-questions without a sample_answer are allowed
+    to represent questions still being filled in.
+    """
+
+    model_config = ConfigDict()
+
+    questions: list[MarkingGuideQuestion]
+
+
+class MarkingGuideResponse(BaseModel):
+    """Full marking guide response.
+
+    The `questions` field mirrors the task's question structure, with each
+    sub-question extended with sample_answer and marking_note.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    task_id: uuid.UUID
+    file_url: str | None
+    raw_text: str | None
+    questions: list[MarkingGuideQuestion]   # replaces the old dict-keyed parsed_json
+    created_at: datetime
+
+
+class MarkingGuideCreateResponse(BaseModel):
+    message: str
+    marking_guide: MarkingGuideResponse
 
 
 # ---------------------------------------------------------------------------
@@ -82,7 +304,7 @@ class TaskResponse(BaseModel):
     published_at: datetime | None
     allow_late_submission: bool
     ai_grading: bool
-    active_marking_guide_id: uuid.UUID | None
+    marking_guide_id: uuid.UUID | None
     created_at: datetime
 
 
@@ -120,7 +342,7 @@ class TaskDetailResponse(BaseModel):
     status: TaskStatus
     allow_late_submission: bool
     total_score: float
-    active_marking_guide_id: uuid.UUID | None
+    marking_guide_id: uuid.UUID | None
     questions: list[QuestionDetailResponse]
 
 
@@ -130,14 +352,25 @@ class PublishTaskResponse(BaseModel):
 
 
 class PublishedTaskInfo(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
     status: TaskStatus
     published_at: datetime
 
 
 # ---------------------------------------------------------------------------
-# AI Grading toggle
+# Toggles (AI Grading, Late Submission)
 # ---------------------------------------------------------------------------
+
+
+class LateSubmissionToggleRequest(BaseModel):
+    model_config = ConfigDict()
+    allow: bool
+
+
+class LateSubmissionToggleResponse(BaseModel):
+    message: str
+    allow_late_submission: bool
 
 
 class AIGradingToggleRequest(BaseModel):
@@ -153,177 +386,19 @@ class AIGradingToggleResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Question
-# ---------------------------------------------------------------------------
-
-
-class QuestionCreate(BaseModel):
-    """Create a question (main or sub).
-
-    Set parent_question_id to create a sub-question under an existing main question.
-    Leave null to create a main question (label shown as Q1, Q2, ...).
-    """
-
-    model_config = ConfigDict()
-
-    text: str
-    score: float = 0.0
-    parent_question_id: uuid.UUID | None = None
-
-
-class QuestionUpdate(BaseModel):
-    model_config = ConfigDict()
-
-    text: str | None = None
-    score: float | None = None
-
-
-class QuestionResponse(BaseModel):
-    """Flat question response — used in simple contexts."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    task_id: uuid.UUID
-    parent_question_id: uuid.UUID | None
-    text: str
-    score: float
-
-
-class SubQuestionResponse(BaseModel):
-    """Nested sub-question within a main question detail response."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    parent_question_id: uuid.UUID
-    text: str
-    score: float
-
-
-class QuestionDetailResponse(BaseModel):
-    """Main question with its sub-questions nested. Used in TaskDetailResponse."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    task_id: uuid.UUID
-    parent_question_id: None  # Always null for main questions in this shape
-    text: str
-    score: float  # Derived: sum of sub-question scores; service computes this
-    sub_questions: list[SubQuestionResponse] = Field(default_factory=list)
-
-
-class QuestionCreateResponse(BaseModel):
-    message: str
-    question: QuestionResponse
-
-
-class QuestionUpdateResponse(BaseModel):
-    message: str
-    question: QuestionResponse
-
-
-# ---------------------------------------------------------------------------
-# Question AI Generation (preview only, not persisted)
-# ---------------------------------------------------------------------------
-
-
-class GenerateQuestionsRequest(BaseModel):
-    """Exactly one of source_text or file_url must be provided."""
-
-    model_config = ConfigDict()
-
-    source_text: str | None = None
-    file_url: str | None = None
-
-
-class GeneratedSubQuestion(BaseModel):
-    text: str
-    score: float = 0.0
-
-
-class GeneratedQuestion(BaseModel):
-    text: str
-    score: float = 0.0
-    sub_questions: list[GeneratedSubQuestion] = Field(default_factory=list)
-
-
-class GenerateQuestionsResponse(BaseModel):
-    """Preview-only generated questions. Not persisted until teacher explicitly saves."""
-
-    questions: list[GeneratedQuestion]
-
-
-# ---------------------------------------------------------------------------
-# Marking Guide
-# ---------------------------------------------------------------------------
-
-
-class MarkingGuideSubAnswer(BaseModel):
-    sub_question_id: uuid.UUID
-    sample_answer: str
-    marking_note: str | None = None
-
-
-class MarkingGuideCreateRequest(BaseModel):
-    """Create a new marking guide version.
-
-    Upload path:  provide file_url only (system parses it).
-    Manual path:  provide sub_answers only (teacher fills per sub-question).
-    Exactly one of the two must be present — enforced by service logic.
-    """
-
-    model_config = ConfigDict()
-
-    file_url: str | None = None
-    sub_answers: list[MarkingGuideSubAnswer] | None = None
-
-
-class MarkingGuideResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    task_id: uuid.UUID
-    file_url: str | None
-    parsed_json: dict[str, Any] | None
-    status: MarkingGuideStatus
-    created_at: datetime
-
-
-class MarkingGuideCreateResponse(BaseModel):
-    message: str
-    marking_guide: MarkingGuideResponse
-
-
-class MarkingGuideListItem(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    status: MarkingGuideStatus
-    created_at: datetime
-
-
-class MarkingGuideListResponse(BaseModel):
-    marking_guides: list[MarkingGuideListItem]
-
-
-class ActivateMarkingGuideResponse(BaseModel):
-    message: str
-    marking_guide: MarkingGuideListItem
-
-
-# ---------------------------------------------------------------------------
 # Submission / Grading
 # ---------------------------------------------------------------------------
 
 
 class SubQuestionGradeResponse(BaseModel):
-    """Per-sub-question score breakdown in a submission detail."""
+    """Per-sub-question score breakdown in a submission detail.
+
+    Uses the same number-based labelling as questions — "Q{q_num}.{sub_num}".
+    """
 
     model_config = ConfigDict(from_attributes=True)
 
-    sub: str  # Label e.g. "1.1" — computed by service from question ordering
+    sub: str       # Label e.g. "Q1.1" — computed by service from question ordering
     ai_score: float | None
     real_score: float | None
     max: float
@@ -334,7 +409,7 @@ class QuestionBreakdown(BaseModel):
 
     question: str  # Label e.g. "Q1"
     total: float   # Sum of real_scores for this question's sub-questions
-    max: float     # Sum of max scores (question scores) for this question's sub-questions
+    max: float     # Sum of max scores for this question's sub-questions
     sub_scores: list[SubQuestionGradeResponse]
 
 
@@ -411,7 +486,7 @@ class GradeSubmissionRequest(BaseModel):
 
 class GradeSubmissionResponse(BaseModel):
     message: str
-    submission: SubmissionDetailResponse
+    submission: SubmissionResponse
 
 
 class ApproveAIGradesRequest(BaseModel):
@@ -464,6 +539,11 @@ class StudentTaskListResponse(BaseModel):
 # ---------------------------------------------------------------------------
 # Student submit
 # ---------------------------------------------------------------------------
+
+
+class SubmitTaskRequest(BaseModel):
+    model_config = ConfigDict()
+    file_url: str
 
 
 class SubmitTaskResponse(BaseModel):
