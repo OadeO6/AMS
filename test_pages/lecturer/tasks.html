@@ -121,11 +121,11 @@
                         </div>
 
                         <div class="section-box mt">
-                            <h3 style="border:none">Replace Questions (Manual JSON)</h3>
-                            <p class="subtitle" style="margin-bottom:8px">Use PUT to atomically replace the full question set.</p>
-                            <textarea id="q-json-editor" class="json-editor"></textarea>
-                            <button class="btn mt" onclick="replaceQuestionsManual()">Replace Questions</button>
-                            <pre id="out-q-manual" class="output"></pre>
+                            <h3 style="border:none">Manual Question Editor</h3>
+                            <div id="q-manual-builder" style="display:flex; flex-direction:column; gap:16px;"></div>
+                            <button class="btn btn-sm btn-ghost mt" onclick="addManualQ()">+ Add Main Question</button>
+                            <button class="btn mt" onclick="saveManualQuestions()">Save Questions</button>
+                            <pre id="out-q-manual" class="output hidden"></pre>
                         </div>
 
                         <div class="section-box mt">
@@ -152,7 +152,8 @@
                                 <button class="btn" id="btn-q-generate" onclick="generateQuestions()">Generate Preview</button>
                                 <button class="btn btn-secondary hidden" id="btn-q-save-preview" onclick="saveGeneratedQuestions()">Accept & Save to Task</button>
                             </div>
-                            <pre id="out-q-ai" class="output"></pre>
+                            <div id="q-ai-preview" class="q-tree hidden mt"></div>
+                            <pre id="out-q-ai" class="output hidden"></pre>
                         </div>
                     </div>
 
@@ -177,8 +178,9 @@
                             </div>
                             
                             <div id="mg-input-manual" class="field mt">
-                                <label>Questions JSON Array</label>
-                                <textarea id="mg-val-manual" class="json-editor"></textarea>
+                                <label>Marking Guide Editor</label>
+                                <div id="mg-manual-builder" style="display:flex; flex-direction:column; gap:16px; margin-top:8px;"></div>
+                                <button class="btn btn-sm btn-ghost mt" onclick="addManualMG()">+ Add Main Question</button>
                             </div>
                             <div id="mg-input-text" class="field mt hidden">
                                 <label>Raw Rubric Text</label>
@@ -189,8 +191,10 @@
                                 <input type="file" id="mg-val-doc">
                             </div>
 
-                            <button class="btn mt" id="btn-mg-create" onclick="createMarkingGuide()">Set Marking Guide</button>
-                            <pre id="out-mg-create" class="output"></pre>
+                            <button class="btn mt" id="btn-mg-create" onclick="createMarkingGuide()">Set Marking Guide / Preview</button>
+                            <button class="btn btn-secondary hidden mt" id="btn-mg-save-preview" onclick="saveGeneratedMG()">Accept & Save to Task</button>
+                            <div id="mg-ai-preview" class="q-tree hidden mt"></div>
+                            <pre id="out-mg-create" class="output hidden"></pre>
                         </div>
                     </div>
 
@@ -781,6 +785,244 @@
             } catch (e) { setOutput('out-gp', e.data || e.message, true); }
         }
 
-    </script>
+    
+
+        // --- NEW DYNAMIC BUILDERS ---
+        let manualQs = [];
+        let manualMGs = [];
+        let generatedMGPreview = null;
+
+        function renderManualQBuilder() {
+            const container = document.getElementById('q-manual-builder');
+            container.innerHTML = '';
+            manualQs.forEach((q, qIndex) => {
+                let html = `<div style="border:1px solid var(--border); padding:12px; border-radius:4px; background:var(--bg)">`;
+                html += `<div style="display:flex; justify-content:space-between; margin-bottom:8px">
+                            <strong>Question ${qIndex + 1}</strong>
+                            <button class="btn-sm btn-danger" onclick="removeManualQ(${qIndex})">Remove</button>
+                         </div>`;
+                html += `<input type="text" style="width:100%; margin-bottom:8px" placeholder="Question Text" value="${q.text || ''}" onchange="manualQs[${qIndex}].text = this.value">`;
+                
+                q.sub_questions.forEach((sq, sqIndex) => {
+                    html += `<div style="margin-left:20px; padding:8px; border-left:2px solid var(--border-hl); background:var(--surface); margin-bottom:8px;">`;
+                    html += `<div style="display:flex; justify-content:space-between; margin-bottom:4px">
+                                <span>Sub-Question ${qIndex+1}.${sqIndex+1}</span>
+                                <button class="btn-sm btn-ghost" style="color:var(--danger)" onclick="removeManualSQ(${qIndex}, ${sqIndex})">x</button>
+                             </div>`;
+                    html += `<input type="text" style="width:100%; margin-bottom:4px" placeholder="Sub-question Text" value="${sq.text || ''}" onchange="manualQs[${qIndex}].sub_questions[${sqIndex}].text = this.value">`;
+                    html += `<input type="number" style="width:80px" placeholder="Score" value="${sq.score || 0}" onchange="manualQs[${qIndex}].sub_questions[${sqIndex}].score = parseFloat(this.value)"> pts`;
+                    html += `</div>`;
+                });
+                
+                html += `<button class="btn-sm btn-ghost" onclick="addManualSQ(${qIndex})">+ Add Sub-Question</button>`;
+                html += `</div>`;
+                container.insertAdjacentHTML('beforeend', html);
+            });
+        }
+        function addManualQ() { manualQs.push({ number: manualQs.length + 1, text: '', sub_questions: [] }); renderManualQBuilder(); }
+        function removeManualQ(qIndex) { manualQs.splice(qIndex, 1); renderManualQBuilder(); }
+        function addManualSQ(qIndex) { manualQs[qIndex].sub_questions.push({ number: manualQs[qIndex].sub_questions.length + 1, text: '', score: 1.0 }); renderManualQBuilder(); }
+        function removeManualSQ(qIndex, sqIndex) { manualQs[qIndex].sub_questions.splice(sqIndex, 1); renderManualQBuilder(); }
+
+        async function saveManualQuestions() {
+            try {
+                // Ensure numbering is correct
+                manualQs.forEach((q, i) => {
+                    q.number = i + 1;
+                    q.sub_questions.forEach((sq, j) => { sq.number = j + 1; });
+                });
+                const res = await api.put(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/questions`, { questions: manualQs });
+                const out = document.getElementById('out-q-manual');
+                out.classList.remove('hidden');
+                setOutput('out-q-manual', res);
+                showToast("Questions replaced", "success");
+                await reloadCurrentTask();
+            } catch (e) { 
+                const out = document.getElementById('out-q-manual');
+                out.classList.remove('hidden');
+                setOutput('out-q-manual', e.data || e.message, true); 
+            }
+        }
+
+        // --- PREVIEW RENDERING ---
+        function renderAIQPreview(questions, containerId) {
+            const container = document.getElementById(containerId);
+            container.classList.remove('hidden');
+            let html = '';
+            for (const q of questions) {
+                html += `<div style="margin-bottom:12px; padding:12px; border:1px solid var(--border); border-radius:4px; background:var(--bg)">`;
+                html += `<div style="font-weight:600; color:var(--accent)">Q${q.number}. ${q.text}</div>`;
+                if (q.sub_questions) {
+                    for (const sq of q.sub_questions) {
+                        html += `<div style="margin-left:16px; margin-top:8px; padding:8px; border-left:2px solid var(--border-hl); background:var(--surface)">`;
+                        html += `<div style="font-weight:500; font-size:0.9rem">Q${q.number}.${sq.number}. ${sq.text}</div>`;
+                        html += `<div style="color:var(--text-dim); font-size:0.8rem; margin-top:4px">Score: ${sq.score}</div>`;
+                        if (sq.sample_answer) html += `<div style="color:var(--text-dim); font-size:0.8rem; margin-top:4px"><strong>Sample:</strong> ${sq.sample_answer}</div>`;
+                        if (sq.marking_note) html += `<div style="color:var(--text-dim); font-size:0.8rem; margin-top:4px"><strong>Note:</strong> ${sq.marking_note}</div>`;
+                        html += `</div>`;
+                    }
+                }
+                html += `</div>`;
+            }
+            container.innerHTML = html;
+        }
+
+        // Override generateQuestions success block to render preview instead of JSON
+        const _orig_generateQuestions = generateQuestions;
+        window.generateQuestions = async function() {
+            const mode = document.getElementById('q-ai-mode').value;
+            const payload = { creation_mode: mode };
+            const btn = document.getElementById('btn-q-generate');
+            
+            if (mode === 'from_text') {
+                payload.source_text = document.getElementById('q-ai-text').value;
+            } else if (mode === 'from_document') {
+                const fileInput = document.getElementById('q-ai-file');
+                const fileObj = fileInput?.files?.[0];
+                if (!fileObj) return alert("Please select a file first.");
+                
+                btn.disabled = true; btn.textContent = "Uploading...";
+                try {
+                    const fd = new FormData();
+                    fd.append('file', fileObj);
+                    const uploadRes = await api.upload('/upload', fd);
+                    payload.file_url = uploadRes.file_url;
+                } catch (err) {
+                    alert("Failed to upload file");
+                    btn.disabled = false; btn.textContent = "Generate Preview";
+                    return;
+                }
+            }
+
+            btn.disabled = true; btn.textContent = "Generating...";
+            document.getElementById('btn-q-save-preview').classList.add('hidden');
+            document.getElementById('q-ai-preview').classList.add('hidden');
+            document.getElementById('out-q-ai').classList.add('hidden');
+            try {
+                const res = await api.post(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/questions/generate`, payload);
+                generatedQuestionsPreview = res.questions;
+                renderAIQPreview(res.questions, 'q-ai-preview');
+                document.getElementById('btn-q-save-preview').classList.remove('hidden');
+            } catch (e) { 
+                document.getElementById('out-q-ai').classList.remove('hidden');
+                setOutput('out-q-ai', e.data || e.message, true); 
+            }
+            finally { btn.disabled = false; btn.textContent = "Generate Preview"; }
+        };
+
+        // --- MARKING GUIDE DYNAMIC BUILDER ---
+        function renderManualMGBuilder() {
+            const container = document.getElementById('mg-manual-builder');
+            container.innerHTML = '';
+            manualMGs.forEach((q, qIndex) => {
+                let html = `<div style="border:1px solid var(--border); padding:12px; border-radius:4px; background:var(--bg)">`;
+                html += `<div style="display:flex; justify-content:space-between; margin-bottom:8px">
+                            <strong>Question ${qIndex + 1}</strong>
+                            <button class="btn-sm btn-danger" onclick="removeManualMG(${qIndex})">Remove</button>
+                         </div>`;
+                html += `<input type="text" style="width:100%; margin-bottom:8px" placeholder="Question Text" value="${q.text || ''}" onchange="manualMGs[${qIndex}].text = this.value">`;
+                
+                q.sub_questions.forEach((sq, sqIndex) => {
+                    html += `<div style="margin-left:20px; padding:8px; border-left:2px solid var(--border-hl); background:var(--surface); margin-bottom:8px;">`;
+                    html += `<div style="display:flex; justify-content:space-between; margin-bottom:4px">
+                                <span>Sub-Question ${qIndex+1}.${sqIndex+1}</span>
+                                <button class="btn-sm btn-ghost" style="color:var(--danger)" onclick="removeManualMGSQ(${qIndex}, ${sqIndex})">x</button>
+                             </div>`;
+                    html += `<input type="text" style="width:100%; margin-bottom:4px" placeholder="Sub-question Text" value="${sq.text || ''}" onchange="manualMGs[${qIndex}].sub_questions[${sqIndex}].text = this.value">`;
+                    html += `<textarea style="width:100%; margin-bottom:4px" placeholder="Sample Answer" onchange="manualMGs[${qIndex}].sub_questions[${sqIndex}].sample_answer = this.value">${sq.sample_answer || ''}</textarea>`;
+                    html += `<textarea style="width:100%; margin-bottom:4px" placeholder="Marking Note" onchange="manualMGs[${qIndex}].sub_questions[${sqIndex}].marking_note = this.value">${sq.marking_note || ''}</textarea>`;
+                    html += `<input type="number" style="width:80px" placeholder="Score" value="${sq.score || 0}" onchange="manualMGs[${qIndex}].sub_questions[${sqIndex}].score = parseFloat(this.value)"> pts`;
+                    html += `</div>`;
+                });
+                
+                html += `<button class="btn-sm btn-ghost" onclick="addManualMGSQ(${qIndex})">+ Add Sub-Question</button>`;
+                html += `</div>`;
+                container.insertAdjacentHTML('beforeend', html);
+            });
+        }
+        function addManualMG() { manualMGs.push({ number: manualMGs.length + 1, text: '', sub_questions: [] }); renderManualMGBuilder(); }
+        function removeManualMG(qIndex) { manualMGs.splice(qIndex, 1); renderManualMGBuilder(); }
+        function addManualMGSQ(qIndex) { manualMGs[qIndex].sub_questions.push({ number: manualMGs[qIndex].sub_questions.length + 1, text: '', sample_answer: '', marking_note: '', score: 1.0 }); renderManualMGBuilder(); }
+        function removeManualMGSQ(qIndex, sqIndex) { manualMGs[qIndex].sub_questions.splice(sqIndex, 1); renderManualMGBuilder(); }
+
+        window.createMarkingGuide = async function() {
+            const mode = document.getElementById('mg-mode').value;
+            const payload = { creation_mode: mode };
+            const btn = document.getElementById('btn-mg-create');
+            
+            try {
+                if (mode === 'manual') {
+                    // Fix numbering
+                    manualMGs.forEach((q, i) => {
+                        q.number = i + 1;
+                        q.sub_questions.forEach((sq, j) => { sq.number = j + 1; });
+                    });
+                    payload.questions = manualMGs;
+                }
+                else if (mode === 'from_text') {
+                    payload.raw_text = document.getElementById('mg-val-text').value;
+                }
+                else if (mode === 'from_document') {
+                    const fileInput = document.getElementById('mg-val-doc');
+                    const fileObj = fileInput?.files?.[0];
+                    if (!fileObj) return alert("Please select a file first.");
+                    
+                    btn.disabled = true; btn.textContent = "Uploading...";
+                    const fd = new FormData();
+                    fd.append('file', fileObj);
+                    const uploadRes = await api.upload('/upload', fd);
+                    payload.file_url = uploadRes.file_url;
+                }
+            } catch (e) { 
+                btn.disabled = false; btn.textContent = "Set Marking Guide / Preview";
+                return alert("Invalid input: " + e.message); 
+            }
+
+            btn.disabled = true; btn.textContent = mode === 'manual' ? "Saving..." : "AI Parsing...";
+            document.getElementById('btn-mg-save-preview').classList.add('hidden');
+            document.getElementById('mg-ai-preview').classList.add('hidden');
+            document.getElementById('out-mg-create').classList.add('hidden');
+
+            try {
+                const res = await api.post(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/marking-guide`, payload);
+                if (mode === 'manual') {
+                    document.getElementById('out-mg-create').classList.remove('hidden');
+                    setOutput('out-mg-create', res);
+                    showToast("Marking Guide Created");
+                    await reloadCurrentTask();
+                } else {
+                    // Preview
+                    generatedMGPreview = res.marking_guide.questions;
+                    renderAIQPreview(generatedMGPreview, 'mg-ai-preview');
+                    document.getElementById('btn-mg-save-preview').classList.remove('hidden');
+                }
+            } catch (e) { 
+                document.getElementById('out-mg-create').classList.remove('hidden');
+                setOutput('out-mg-create', e.data || e.message, true); 
+            }
+            finally { btn.disabled = false; btn.textContent = "Set Marking Guide / Preview"; }
+        };
+
+        async function saveGeneratedMG() {
+            if (!generatedMGPreview) return;
+            try {
+                const payload = { creation_mode: 'manual', questions: generatedMGPreview };
+                const res = await api.post(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/marking-guide`, payload);
+                document.getElementById('out-mg-create').classList.remove('hidden');
+                setOutput('out-mg-create', res);
+                showToast("Saved AI marking guide to task", "success");
+                document.getElementById('btn-mg-save-preview').classList.add('hidden');
+                await reloadCurrentTask();
+            } catch (e) { 
+                document.getElementById('out-mg-create').classList.remove('hidden');
+                setOutput('out-mg-create', e.data || e.message, true); 
+            }
+        }
+        
+        // Initial render for empty builders
+        renderManualQBuilder();
+        renderManualMGBuilder();
+</script>
 </body>
+
 </html>

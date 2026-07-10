@@ -331,7 +331,7 @@ class GeminiClientWrapper:
     async def generate_content_json(
         self,
         db: AsyncSession,
-        prompt: str,
+        prompt: str | list,
         response_schema: type | list,
         system_instruction: str = "",
         call_type: str = "task_ai",

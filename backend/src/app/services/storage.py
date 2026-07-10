@@ -165,9 +165,15 @@ class StorageService:
         if not self._configured:
             logger.warning(
                 "storage.upload_skipped",
-                detail="Storage not configured; returning stub key.",
+                detail="Storage not configured; saving to local /tmp instead.",
                 object_key=object_key,
             )
+            import os
+            import shutil
+            os.makedirs("/tmp/ams_uploads", exist_ok=True)
+            local_path = os.path.join("/tmp/ams_uploads", object_key.replace("/", "_"))
+            with open(local_path, "wb") as f:
+                shutil.copyfileobj(file_obj, f)
             return f"local/{object_key}"
 
         try:
@@ -243,9 +249,16 @@ class StorageService:
     async def download_file_to_path(self, object_key: str, dest_path: str) -> None:
         """Download an object from S3 directly to a local file path."""
         if object_key.startswith("local/") or not self._configured:
-            # Stub mode: write dummy text so ingestion testing works locally
-            with open(dest_path, "wb") as f:
-                f.write(b"Dummy content for local development.")
+            import os
+            import shutil
+            raw_key = object_key[6:] if object_key.startswith("local/") else object_key
+            local_path = os.path.join("/tmp/ams_uploads", raw_key.replace("/", "_"))
+            if os.path.exists(local_path):
+                shutil.copyfile(local_path, dest_path)
+            else:
+                # Stub mode: write dummy text so ingestion testing works locally
+                with open(dest_path, "wb") as f:
+                    f.write(b"Dummy content for local development.")
             return
             
         try:
