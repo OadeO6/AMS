@@ -1043,27 +1043,43 @@ For a concise route-list overview, see `ENDPOINTS.md`.
 </details>
 
 <details>
-<summary><strong>POST /lecturer/courses/{offering_id}/tasks/{task_id}/questions</strong> — Add question to task</summary>
+<summary><strong>PUT /lecturer/courses/{offering_id}/tasks/{task_id}/questions</strong> — Replace all questions</summary>
 
 **Path Parameters:** `offering_id`, `task_id`
 
 **Request Body:**
 ```json
 {
-  "text": "string",
-  "score": 0,
-  "parent_question_id": "uuid | null"
+  "questions": [
+    {
+      "number": 1,
+      "text": "string",
+      "sub_questions": [
+        { "number": 1, "text": "string", "score": 10 }
+      ]
+    }
+  ]
 }
 ```
 
-> `parent_question_id = null` → creates a main question (Q1, Q2, ...).  
-> `parent_question_id = <uuid>` → creates a sub-question under that main question (1.1, 1.2, ...).
+> Atomically replaces all questions for the task.
 
 **Response:**
 ```json
 {
   "message": "string",
-  "question": { "id": "uuid", "task_id": "uuid", "parent_question_id": "uuid | null", "text": "string", "score": 0 }
+  "questions": [
+    {
+      "id": "uuid",
+      "task_id": "uuid",
+      "number": 1,
+      "text": "string",
+      "score": 10,
+      "sub_questions": [
+        { "id": "uuid", "number": 1, "text": "string", "score": 10 }
+      ]
+    }
+  ]
 }
 ```
 
@@ -1071,34 +1087,11 @@ For a concise route-list overview, see `ENDPOINTS.md`.
 </details>
 
 <details>
-<summary><strong>PATCH /lecturer/courses/{offering_id}/tasks/{task_id}/questions/{question_id}</strong> — Update question</summary>
+<summary><strong>GET /lecturer/courses/{offering_id}/tasks/{task_id}/questions</strong> — List questions</summary>
 
-**Path Parameters:** `offering_id`, `task_id`, `question_id`
+**Path Parameters:** `offering_id`, `task_id`
 
-**Request Body (all optional):**
-```json
-{ "text": "string", "score": 0 }
-```
-
-**Response:**
-```json
-{ "message": "string", "question": { "id": "uuid", "text": "string", "score": 0 } }
-```
-
-**Error cases:** `409` if task is not `draft`.
-</details>
-
-<details>
-<summary><strong>DELETE /lecturer/courses/{offering_id}/tasks/{task_id}/questions/{question_id}</strong> — Delete question</summary>
-
-**Path Parameters:** `offering_id`, `task_id`, `question_id`
-
-**Response:**
-```json
-{ "message": "string" }
-```
-
-**Error cases:** `409` if task is not `draft`.
+**Response:** List of questions in the same format as above.
 </details>
 
 <details>
@@ -1106,12 +1099,12 @@ For a concise route-list overview, see `ENDPOINTS.md`.
 
 **Path Parameters:** `offering_id`, `task_id`
 
-**Request Body** (exactly one of):
+**Request Body** (exactly one of the following combinations based on `creation_mode`):
 ```json
-{ "source_text": "string" }
+{ "creation_mode": "from_text", "source_text": "string" }
 ```
 ```json
-{ "file_url": "string" }
+{ "creation_mode": "from_document", "file_url": "string" }
 ```
 
 **Response:**

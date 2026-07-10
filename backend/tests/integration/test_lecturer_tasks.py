@@ -107,35 +107,35 @@ async def test_lecturer_task_full_lifecycle(
     assert "questions" in resp.json()
 
     # ------------------------------------------------------------------ #
-    # 4. Create main question
+    # 4. Replace questions
     # ------------------------------------------------------------------ #
-    resp = await async_client.post(
+    resp = await async_client.put(
         f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/questions",
-        json={"text": "Explain OOP.", "score": 0.0},
+        json={
+            "questions": [
+                {
+                    "number": 1,
+                    "text": "Explain OOP.",
+                    "sub_questions": [
+                        {"number": 1, "text": "Define encapsulation.", "score": 5.0}
+                    ]
+                }
+            ]
+        },
         headers=headers,
     )
-    assert resp.status_code == 201, resp.text
+    assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert "question" in body
-    main_q_id = body["question"]["id"]
-
-    # ------------------------------------------------------------------ #
-    # 5. Create sub-question under main
-    # ------------------------------------------------------------------ #
-    resp = await async_client.post(
-        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/questions",
-        json={"text": "Define encapsulation.", "score": 5.0, "parent_question_id": main_q_id},
-        headers=headers,
-    )
-    assert resp.status_code == 201, resp.text
-    sub_q_id = resp.json()["question"]["id"]
+    assert "questions" in body
+    assert len(body["questions"]) == 1
+    assert len(body["questions"][0]["sub_questions"]) == 1
 
     # ------------------------------------------------------------------ #
     # 6. Generate questions (AI preview — not saved)
     # ------------------------------------------------------------------ #
     resp = await async_client.post(
         f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/questions/generate",
-        json={"source_text": "Chapter 3: Polymorphism"},
+        json={"creation_mode": "from_text", "source_text": "Chapter 3: Polymorphism"},
         headers=headers,
     )
     assert resp.status_code == 200, resp.text
@@ -150,22 +150,32 @@ async def test_lecturer_task_full_lifecycle(
     assert len(main_qs) == 1
 
     # ------------------------------------------------------------------ #
-    # 7. Update sub-question
+    # 7. Update questions (by replacing)
     # ------------------------------------------------------------------ #
-    resp = await async_client.patch(
-        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/questions/{sub_q_id}",
-        json={"score": 8.0},
+    resp = await async_client.put(
+        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/questions",
+        json={
+            "questions": [
+                {
+                    "number": 1,
+                    "text": "Explain OOP.",
+                    "sub_questions": [
+                        {"number": 1, "text": "Define encapsulation.", "score": 8.0}
+                    ]
+                }
+            ]
+        },
         headers=headers,
     )
     assert resp.status_code == 200
-    assert resp.json()["question"]["score"] == 8.0
+    assert resp.json()["questions"][0]["sub_questions"][0]["score"] == 8.0
 
     # ------------------------------------------------------------------ #
     # 8. Create marking guide (file_url path)
     # ------------------------------------------------------------------ #
     resp = await async_client.post(
         f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/marking-guide",
-        json={"file_url": "s3://bucket/guide.pdf"},
+        json={"creation_mode": "from_document", "file_url": "s3://bucket/guide.pdf"},
         headers=headers,
     )
     assert resp.status_code == 201, resp.text

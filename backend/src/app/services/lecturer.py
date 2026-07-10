@@ -45,8 +45,7 @@ from app.schemas.material import MaterialCreate, MaterialUpdate
 from app.schemas.session import AttendanceMarkRequest, ClassSessionCreate, ClassSessionUpdate
 from app.schemas.task import (
     GradeSubmissionRequest,
-    QuestionCreate,
-    QuestionUpdate,
+    ReplaceQuestionsRequest,
     TaskCreate,
     TaskUpdate,
     MarkingGuideCreateRequest,
@@ -537,13 +536,6 @@ class LecturerService:
             due_date=payload.due_date,
             status="draft",
         )
-        for q in payload.questions:
-            await self.question_repo.create(
-                task_id=task.id,
-                text=q.text,
-                score=q.score,
-                parent_question_id=q.parent_question_id,
-            )
         return task
 
     async def get_task(self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID) -> Task:
@@ -755,48 +747,56 @@ class LecturerService:
     # Questions
     # -----------------------------------------------------------------------
 
-    async def create_question(
-        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, payload: QuestionCreate
-    ) -> Question:
-        task = await self.get_task(lecturer, offering_id, task_id)
-        if task.status != "draft":
-            raise ValidationError("Cannot add questions to a published task.")
-            
-        return await self.question_repo.create(
-            task_id=task_id,
-            text=payload.text,
-            score=payload.score,
-            parent_question_id=payload.parent_question_id,
-        )
-
-    async def update_question(
-        self,
-        lecturer: User,
-        offering_id: uuid.UUID,
-        task_id: uuid.UUID,
-        question_id: uuid.UUID,
-        payload: QuestionUpdate,
-    ) -> Question:
+    async def replace_questions(
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, payload: ReplaceQuestionsRequest
+    ) -> list[dict]:
         task = await self.get_task(lecturer, offering_id, task_id)
         if task.status != "draft":
             raise ValidationError("Cannot edit questions on a published task.")
             
-        question = await self.question_repo.get_by_id(question_id)
-        if not question or question.task_id != task_id:
-            raise NotFoundError("Question not found")
-        return await self.question_repo.update(question, **payload.model_dump(exclude_none=True))
+        await self.question_repo.delete_by_task(task_id)
+        
+        q_details = []
+        for q_write in payload.questions:
+            mq = await self.question_repo.create(
+                task_id=task_id, text=q_write.text, score=0.0
+            )
+            sub_results = []
+            for sq_write in q_write.sub_questions:
+                sq = await self.question_repo.create(
+                    task_id=task_id, text=sq_write.text, score=sq_write.score, parent_question_id=mq.id
+                )
+                sub_results.append({
+                    "id": sq.id, "number": sq_write.number, "text": sq.text, "score": sq.score
+                })
+            q_details.append({
+                "id": mq.id, "task_id": task_id, "number": q_write.number,
+                "text": mq.text, "score": sum(sq["score"] for sq in sub_results),
+                "sub_questions": sub_results
+            })
+        return q_details
 
-    async def delete_question(
-        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, question_id: uuid.UUID
-    ) -> None:
+    async def list_questions(
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID
+    ) -> list[dict]:
         task = await self.get_task(lecturer, offering_id, task_id)
-        if task.status != "draft":
-            raise ValidationError("Cannot delete questions from a published task.")
-            
-        question = await self.question_repo.get_by_id(question_id)
-        if not question or question.task_id != task_id:
-            raise NotFoundError("Question not found")
-        await self.question_repo.delete(question)
+        all_questions = await self.question_repo.list_by_task(task_id)
+        main_questions = [q for q in all_questions if q.parent_question_id is None]
+        sub_questions  = [q for q in all_questions if q.parent_question_id is not None]
+
+        q_details = []
+        for q_num, mq in enumerate(main_questions, start=1):
+            subs = [sq for sq in sub_questions if sq.parent_question_id == mq.id]
+            q_details.append({
+                "id": mq.id, "task_id": mq.task_id, "number": q_num,
+                "text": mq.text, "score": sum(sq.score for sq in subs),
+                "sub_questions": [
+                    {
+                        "id": sq.id, "number": sub_num, "text": sq.text, "score": sq.score
+                    } for sub_num, sq in enumerate(subs, start=1)
+                ]
+            })
+        return q_details
 
     async def generate_questions(
         self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, payload
@@ -804,9 +804,6 @@ class LecturerService:
         task = await self.get_task(lecturer, offering_id, task_id)
         if task.status != "draft":
             raise ValidationError("Cannot generate questions for a published task.")
-            
-        if not payload.source_text and not payload.file_url:
-            raise ValidationError("Must provide either source_text or file_url.")
             
         # Returns preview JSON, NOT saved to DB
         ai = self._get_task_ai()

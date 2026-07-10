@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, delete, select
 
 from app.models.task import MarkingGuide, Question, Submission, SubQuestionGrade, Task
 from app.repositories.base import BaseRepository
@@ -46,6 +46,11 @@ class QuestionRepository(BaseRepository[Question]):
             select(Question).where(Question.parent_question_id == parent_question_id)
         )
         return result.all()
+
+    async def delete_by_task(self, task_id: uuid.UUID) -> None:
+        """Delete all questions for a task (main and sub)."""
+        await self._session.execute(delete(Question).where(Question.task_id == task_id))
+        await self._session.flush()
 
 
 class SubmissionRepository(BaseRepository[Submission]):

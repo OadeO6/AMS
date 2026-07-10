@@ -20,7 +20,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 # ---------------------------------------------------------------------------
@@ -39,6 +39,12 @@ class GradingStatus(StrEnum):
     ai_graded = "ai_graded"
     approved = "approved"
     manually_adjusted = "manually_adjusted"
+
+
+class TaskCreationMode(StrEnum):
+    manual = "manual"
+    from_document = "from_document"
+    from_text = "from_text"
 
 
 # ---------------------------------------------------------------------------
@@ -98,56 +104,31 @@ class QuestionDetailResponse(QuestionBase):
     sub_questions: list[SubQuestionResponse] = Field(default_factory=list)  # type: ignore[assignment]
 
 
-class QuestionResponse(BaseModel):
-    """Flat question response returned after create / update.
 
-    Does not include number (requires ordering knowledge) or nested sub_questions.
-    Used only in QuestionCreateResponse / QuestionUpdateResponse.
-    """
 
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    task_id: uuid.UUID
-    parent_question_id: uuid.UUID | None
+class SubQuestionWrite(BaseModel):
+    """One sub-question in a replace payload."""
+    number: int
     text: str
     score: float
 
 
-# ---------------------------------------------------------------------------
-# Question — Create / Update requests
-# ---------------------------------------------------------------------------
-
-
-class QuestionCreate(BaseModel):
-    """Create a question.
-
-    Leave parent_question_id null to create a main question.
-    Set parent_question_id to create a sub-question under an existing main question.
-    """
-
-    model_config = ConfigDict()
-
+class QuestionWrite(BaseModel):
+    """One main question in a replace payload."""
+    number: int
     text: str
-    score: float = 0.0
-    parent_question_id: uuid.UUID | None = None
+    sub_questions: list[SubQuestionWrite] = Field(default_factory=list)
 
 
-class QuestionUpdate(BaseModel):
+class ReplaceQuestionsRequest(BaseModel):
+    """Atomically replace the full question set of a task."""
     model_config = ConfigDict()
-
-    text: str | None = None
-    score: float | None = None
+    questions: list[QuestionWrite]
 
 
-class QuestionCreateResponse(BaseModel):
+class ReplaceQuestionsResponse(BaseModel):
     message: str
-    question: QuestionResponse
-
-
-class QuestionUpdateResponse(BaseModel):
-    message: str
-    question: QuestionResponse
+    questions: list[QuestionDetailResponse]
 
 
 # ---------------------------------------------------------------------------
@@ -156,12 +137,19 @@ class QuestionUpdateResponse(BaseModel):
 
 
 class GenerateQuestionsRequest(BaseModel):
-    """Exactly one of source_text or file_url must be provided."""
-
     model_config = ConfigDict()
 
+    creation_mode: TaskCreationMode = TaskCreationMode.from_document
     source_text: str | None = None
     file_url: str | None = None
+
+    @model_validator(mode="after")
+    def validate_mode(self) -> GenerateQuestionsRequest:
+        if self.creation_mode == TaskCreationMode.from_document and not self.file_url:
+            raise ValueError("file_url is required when creation_mode is from_document")
+        if self.creation_mode == TaskCreationMode.from_text and not self.source_text:
+            raise ValueError("source_text is required when creation_mode is from_text")
+        return self
 
 
 class GenerateQuestionsResponse(BaseModel):
@@ -214,9 +202,20 @@ class MarkingGuideCreateRequest(BaseModel):
 
     model_config = ConfigDict()
 
+    creation_mode: TaskCreationMode = TaskCreationMode.manual
     file_url: str | None = None
     raw_text: str | None = None
     questions: list[MarkingGuideQuestion] | None = None   # manual path
+
+    @model_validator(mode="after")
+    def validate_mode(self) -> MarkingGuideCreateRequest:
+        if self.creation_mode == TaskCreationMode.from_document and not self.file_url:
+            raise ValueError("file_url is required when creation_mode is from_document")
+        if self.creation_mode == TaskCreationMode.from_text and not self.raw_text:
+            raise ValueError("raw_text is required when creation_mode is from_text")
+        if self.creation_mode == TaskCreationMode.manual and not self.questions:
+            raise ValueError("questions array is required when creation_mode is manual")
+        return self
 
 
 class MarkingGuideUpdateRequest(BaseModel):
@@ -264,7 +263,6 @@ class TaskCreate(BaseModel):
 
     due_date is optional at creation — it can be added/updated while still draft,
     but it MUST be set before the task can be published.
-    questions array can be empty; teacher builds questions via the question endpoints.
     """
 
     model_config = ConfigDict()
@@ -274,7 +272,7 @@ class TaskCreate(BaseModel):
     due_date: datetime | None = None
     allow_late_submission: bool = False
     session_id: uuid.UUID | None = None
-    questions: list[QuestionCreate] = Field(default_factory=list)
+    creation_mode: TaskCreationMode = TaskCreationMode.manual
 
 
 class TaskUpdate(BaseModel):

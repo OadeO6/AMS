@@ -29,12 +29,13 @@ from app.schemas.session import (
 from app.schemas.task import (
     AIGradingToggleRequest,
     GradeSubmissionRequest,
-    QuestionCreate,
-    QuestionResponse,
-    QuestionUpdate,
+    ReplaceQuestionsRequest,
+    ReplaceQuestionsResponse,
+    QuestionDetailResponse,
     SubmissionResponse,
     SubmissionDetailResponse,
     TaskCreate,
+    TaskCreationMode,
     TaskResponse,
     TaskUpdate,
     TaskCreateResponse,
@@ -43,8 +44,6 @@ from app.schemas.task import (
     TaskUpdateResponse,
     MarkingGuideResponse,
     AIGradingToggleResponse,
-    QuestionCreateResponse,
-    QuestionUpdateResponse,
     SubmissionListResponse,
     GradeSubmissionResponse,
     ApproveAIGradesResponse,
@@ -300,54 +299,39 @@ async def toggle_late_submission(
 # ---------------------------------------------------------------------------
 
 
-@router.post(
+@router.put(
     "/courses/{offering_id}/tasks/{task_id}/questions",
-    response_model=QuestionCreateResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_question(
-    offering_id: uuid.UUID,
-    task_id: uuid.UUID,
-    payload: QuestionCreate,
-    current_user: AuthorizedLecturer,
-    session: DBSession,
-):
-    svc = LecturerService(session)
-    q = await svc.create_question(current_user, offering_id, task_id, payload)
-    return QuestionCreateResponse(message="Question created", question=q)
-
-
-@router.patch(
-    "/courses/{offering_id}/tasks/{task_id}/questions/{question_id}", response_model=QuestionUpdateResponse
-)
-async def update_question(
-    offering_id: uuid.UUID,
-    task_id: uuid.UUID,
-    question_id: uuid.UUID,
-    payload: QuestionUpdate,
-    current_user: AuthorizedLecturer,
-    session: DBSession,
-):
-    svc = LecturerService(session)
-    q = await svc.update_question(current_user, offering_id, task_id, question_id, payload)
-    return QuestionUpdateResponse(message="Question updated", question=QuestionResponse.model_validate(q))
-
-
-@router.delete(
-    "/courses/{offering_id}/tasks/{task_id}/questions/{question_id}",
-    response_model=MessageResponse,
+    response_model=ReplaceQuestionsResponse,
     status_code=status.HTTP_200_OK,
 )
-async def delete_question(
+async def replace_questions(
     offering_id: uuid.UUID,
     task_id: uuid.UUID,
-    question_id: uuid.UUID,
+    payload: ReplaceQuestionsRequest,
     current_user: AuthorizedLecturer,
     session: DBSession,
 ):
     svc = LecturerService(session)
-    await svc.delete_question(current_user, offering_id, task_id, question_id)
-    return MessageResponse(message="Question deleted")
+    questions = await svc.replace_questions(current_user, offering_id, task_id, payload)
+    return ReplaceQuestionsResponse(
+        message="Questions replaced successfully",
+        questions=questions
+    )
+
+
+@router.get(
+    "/courses/{offering_id}/tasks/{task_id}/questions",
+    response_model=list[QuestionDetailResponse],
+    status_code=status.HTTP_200_OK,
+)
+async def list_questions(
+    offering_id: uuid.UUID,
+    task_id: uuid.UUID,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+):
+    svc = LecturerService(session)
+    return await svc.list_questions(current_user, offering_id, task_id)
 
 
 @router.post(
@@ -398,7 +382,7 @@ async def create_marking_guide(
     session: DBSession,
 ):
     wrapper = None
-    if not payload.questions:
+    if payload.creation_mode != TaskCreationMode.manual:
         if not settings.GEMINI_API_KEY:
             from app.exceptions import ServiceUnavailableError
             import structlog

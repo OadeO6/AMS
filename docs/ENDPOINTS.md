@@ -129,9 +129,8 @@
 [~] PATCH  /lecturer/courses/:courseId/tasks/:taskId/ai-grading
 
 # Questions
-[~] POST   /lecturer/courses/:courseId/tasks/:taskId/questions
-[~] PATCH  /lecturer/courses/:courseId/tasks/:taskId/questions/:questionId
-[~] DELETE /lecturer/courses/:courseId/tasks/:taskId/questions/:questionId
+[~] PUT    /lecturer/courses/:courseId/tasks/:taskId/questions
+[~] GET    /lecturer/courses/:courseId/tasks/:taskId/questions
 [ ] POST   /lecturer/courses/:courseId/tasks/:taskId/questions/generate
 
 # Marking Guides (versioned)

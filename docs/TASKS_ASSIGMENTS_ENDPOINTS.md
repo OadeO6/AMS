@@ -164,35 +164,40 @@ PATCH /tasks/{offering_id}/tasks/{task_id}/ai-grading
 
 ---
 
-### B.7 Create Question
+### B.7 Replace All Questions
 ```
-POST /tasks/{offering_id}/tasks/{task_id}/questions
+PUT /tasks/{offering_id}/tasks/{task_id}/questions
 ```
-**What changes:** add `parent_question_id` (nullable) to support Q1 → 1.1 hierarchy. Only usable while `status = draft`.
+**What changes:** replaces all old single-question endpoints (`POST`, `PATCH`, `DELETE`). Atomically replaces the entire question set for a task in one go. Only usable while `status = draft`.
 
 **Request body:**
 ```json
 {
-  "text": "string",
-  "score": 10.0,
-  "parent_question_id": null
+  "questions": [
+    {
+      "number": 1,
+      "text": "string",
+      "sub_questions": [
+        { "number": 1, "text": "string", "score": 10.0 }
+      ]
+    }
+  ]
 }
 ```
 
-**Response 201:** mirrors the field additions above.
+**Response 200:** The newly saved structured list with DB IDs.
 
-**Frontend-important:** creating a main question (`parent_question_id: null`) should prompt immediately for at least one sub-question in the UI — the backend doesn't block a parentless-child-free question from existing mid-edit, but publish (B... see A.1 in new endpoints) should validate every main question has ≥1 sub-question before allowing publish.
+**Frontend-important:** instead of managing individual API calls per question/sub-question, the frontend builds the full tree and saves it all at once.
 
 ---
 
-### B.8 Update Question / B.9 Delete Question
+### B.8 List Questions
 ```
-PATCH /tasks/{offering_id}/tasks/{task_id}/questions/{question_id}
-DELETE /tasks/{offering_id}/tasks/{task_id}/questions/{question_id}
+GET /tasks/{offering_id}/tasks/{task_id}/questions
 ```
-**What changes:** both restricted to `status = draft` only. No field changes otherwise.
+**What changes:** explicitly exposes the task's questions as a separate endpoint, instead of relying solely on the nested array in the task detail.
 
-**Error cases:** 409 if task is not `draft`.
+**Response 200:** Array of structured questions (same shape as B.7 response).
 
 ---
 
@@ -321,7 +326,13 @@ POST /tasks/{offering_id}/tasks/{task_id}/questions/generate
 ```
 **Purpose:** text/file → generated question JSON, preview only, not persisted.
 **Preconditions:** `status = draft`.
-**Request body:** `{ "source_text": "string" }` or `{ "file_url": "string" }` (exactly one).
+**Request body:** (exactly one of the following combinations based on `creation_mode`):
+```json
+{ "creation_mode": "from_text", "source_text": "string" }
+```
+```json
+{ "creation_mode": "from_document", "file_url": "string" }
+```
 **Response 200:**
 ```json
 {
@@ -340,8 +351,8 @@ POST /tasks/{offering_id}/tasks/{task_id}/questions/generate
 POST /tasks/{offering_id}/tasks/{task_id}/marking-guide
 ```
 **Purpose:** Create the marking guide, via upload (auto-parsed) or manual fields.
-**Request body (upload):** `{ "file_url": "string", "raw_text": "string" }` (one of)
-**Request body (manual):** `{ "questions": [ { "number": 1, "text": "string", "score": 10.0, "sub_questions": [ { "number": 1, "text": "string", "score": 10.0, "sample_answer": "...", "marking_note": "..." } ] } ] }`
+**Request body (upload):** `{ "creation_mode": "from_document", "file_url": "string" }` or `{ "creation_mode": "from_text", "raw_text": "string" }`
+**Request body (manual):** `{ "creation_mode": "manual", "questions": [ { "number": 1, "text": "string", "score": 10.0, "sub_questions": [ { "number": 1, "text": "string", "score": 10.0, "sample_answer": "...", "marking_note": "..." } ] } ] }`
 **Response 201:**
 ```json
 {
