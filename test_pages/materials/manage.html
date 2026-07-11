@@ -369,15 +369,25 @@
             }
 
             const fd = new FormData();
-            fd.append('title', title);
-            fd.append('type', type);
-            fd.append('visibility', vis);
             fd.append('file', file);
 
             const btn = document.getElementById('btn-upload');
-            btn.disabled = true; btn.textContent = 'Uploading…';
+            btn.disabled = true; btn.textContent = 'Uploading file…';
             try {
-                const res = await api.upload(`/lecturer/courses/${selectedCourseId}/materials`, fd);
+                // Step 1: Upload file generically
+                const uploadRes = await api.upload(`/upload`, fd);
+                const file_url = uploadRes.file_url;
+                
+                // Step 2: Create material record
+                btn.textContent = 'Saving material…';
+                const payload = {
+                    title: title,
+                    type: type,
+                    visibility: vis,
+                    file_url: file_url
+                };
+                const res = await api.post(`/lecturer/courses/${selectedCourseId}/materials`, payload);
+
                 setOutput('upl-output', res);
                 showToast('✓ Material uploaded', 'success');
                 document.getElementById('upl-title').value = '';

@@ -137,12 +137,17 @@ async def validation_exception_handler(
     """Handle Pydantic validation errors with a consistent 422 shape."""
     # exc.errors() returns a list of dicts like:
     # [{"loc": ("body", "email"), "msg": "value is not a valid email", "type": "value_error.email"}]
+    clean_errors = []
+    for err in exc.errors():
+        clean_err = {k: v for k, v in err.items() if k not in ("input", "ctx")}
+        clean_errors.append(clean_err)
+
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={
             "error": "VALIDATION_ERROR",
             "detail": "Input validation failed",
-            "errors": exc.errors(),
+            "errors": clean_errors,
         },
     )
 
