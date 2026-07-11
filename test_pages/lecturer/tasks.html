@@ -116,7 +116,10 @@
                     <!-- Questions Tab -->
                     <div id="tab-questions" class="hidden">
                         <div class="section-box">
-                            <h3 style="border:none">Current Questions</h3>
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                <h3 style="border:none">Current Questions</h3>
+                                <button class="btn btn-sm btn-ghost" onclick="exportQuestionsDoc()">Export (DOCX)</button>
+                            </div>
                             <div id="q-tree-view" class="q-tree">Loading...</div>
                         </div>
 
@@ -160,7 +163,10 @@
                     <!-- Marking Guide Tab -->
                     <div id="tab-guide" class="hidden">
                         <div class="section-box">
-                            <h3 style="border:none">Active Marking Guide</h3>
+                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                <h3 style="border:none">Active Marking Guide</h3>
+                                <button class="btn btn-sm btn-ghost" onclick="exportMarkingGuideDoc()">Export (DOCX)</button>
+                            </div>
                             <div id="mg-view">Loading...</div>
                             <button class="btn btn-sm btn-danger mt" onclick="deleteMarkingGuide()">Delete Guide</button>
                         </div>
@@ -397,7 +403,8 @@
                                 ${t.status === 'draft' 
                                     ? `<button class="btn btn-sm" onclick="openEditor('${t.id}')">Edit Task</button>
                                        <button class="btn btn-sm btn-danger" onclick="deleteTask('${t.id}')">Delete</button>`
-                                    : `<button class="btn btn-sm btn-secondary" onclick="openSubmissions('${t.id}', '${t.title}', '${t.status}')">View Submissions</button>`
+                                    : `<button class="btn btn-sm" onclick="openEditor('${t.id}')">View Task Details</button>
+                                       <button class="btn btn-sm btn-secondary" onclick="openSubmissions('${t.id}', '${t.title}', '${t.status}')">View Submissions</button>`
                                 }
                             </div>
                         </div>
@@ -492,12 +499,12 @@
             });
             document.getElementById('q-tree-view').innerHTML = qHtml;
 
-            // Prep Manual JSON editor with current questions (stripped of IDs for easy editing)
-            const cleanQs = t.questions.map(q => ({
+            // Prep Manual Builder with current questions
+            manualQs = t.questions.map(q => ({
                 number: q.number, text: q.text,
                 sub_questions: q.sub_questions.map(sq => ({ number: sq.number, text: sq.text, score: sq.score }))
             }));
-            document.getElementById('q-json-editor').value = JSON.stringify({ questions: cleanQs }, null, 2);
+            if (typeof renderManualQBuilder === 'function') renderManualQBuilder();
 
             // Fetch Marking Guide (if active)
             const mgView = document.getElementById('mg-view');
@@ -508,6 +515,8 @@
                 api.get(`/lecturer/courses/${currentCourseId}/tasks/${t.id}/marking-guide`)
                    .then(mg => {
                        mgView.innerHTML = `<pre style="font-family:var(--mono); font-size:0.7rem; max-height:200px; overflow:auto;">${JSON.stringify(mg.questions, null, 2)}</pre>`;
+                       manualMGs = mg.questions;
+                       renderManualMGBuilder();
                    })
                    .catch(e => mgView.innerHTML = `<p class="error">Failed to load: ${e.message}</p>`);
             }
@@ -526,17 +535,50 @@
             } catch (e) { setOutput('out-ed-details', e.data || e.message, true); }
         }
 
-        // --- EDITOR: QUESTIONS ---
-        async function replaceQuestionsManual() {
+        async function exportQuestionsDoc() {
+            if (!currentTask) return;
             try {
-                const payload = JSON.parse(document.getElementById('q-json-editor').value);
-                const res = await api.put(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/questions`, payload);
-                setOutput('out-q-manual', res);
-                showToast("Questions replaced", "success");
-                await reloadCurrentTask();
-            } catch (e) { setOutput('out-q-manual', e.data || e.message, true); }
+                // Fetch blob
+                const res = await fetch(`${api.baseUrl}/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/questions/export`, {
+                    headers: { 'Authorization': `Bearer ${api._getToken()}` }
+                });
+                if (!res.ok) throw new Error(await res.text());
+                const blob = await res.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `questions_export_${currentTask.id}.docx`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(url);
+            } catch (e) {
+                showToast("Failed to export questions: " + e.message, "error");
+            }
         }
 
+        async function exportMarkingGuideDoc() {
+            if (!currentTask) return;
+            try {
+                const res = await fetch(`${api.baseUrl}/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/marking-guide/export`, {
+                    headers: { 'Authorization': `Bearer ${api._getToken()}` }
+                });
+                if (!res.ok) throw new Error(await res.text());
+                const blob = await res.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `marking_guide_export_${currentTask.id}.docx`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(url);
+            } catch (e) {
+                showToast("Failed to export marking guide: " + e.message, "error");
+            }
+        }
+
+        // --- EDITOR: QUESTIONS ---
         function toggleQAIInputs() {
             const mode = document.getElementById('q-ai-mode').value;
             document.getElementById('q-ai-text-box').classList.toggle('hidden', mode !== 'from_text');
@@ -795,13 +837,15 @@
                             <td><strong style="color:var(--accent)">${sq.real_score !== null ? sq.real_score : '-'}</strong></td>
                             <td>${sq.max}</td>
                             <td>
-                                <input type="number" id="grade_${sq.sub}" class="grade-input" placeholder="0">
-                                <button class="btn btn-xs btn-secondary" onclick="overrideGrade('${sq.sub_question_id || sq.sub}', 'grade_${sq.sub}')">Set</button>
+                                <input type="number" class="grade-input bulk-grade-input" data-sub-id="${sq.sub_question_id || sq.sub}" placeholder="0" style="width: 80px;">
                             </td>
                         </tr>`;
                     });
                 });
-                html += `</table>`;
+                html += `</table>
+                <div style="margin-top: 16px; display: flex; justify-content: flex-end;">
+                    <button class="btn btn-accent" onclick="saveAllGrades()">Save All Grades</button>
+                </div>`;
                 document.getElementById('gp-content').innerHTML = html;
             } catch (e) {
                 document.getElementById('gp-content').innerHTML = `<p class="error">Error: ${e.message}</p>`;
@@ -812,11 +856,22 @@
             document.getElementById('grading-panel').classList.add('hidden');
         }
 
-        async function overrideGrade(subQId, inputId) {
-            const val = document.getElementById(inputId).value;
-            if (!val) return;
+        async function saveAllGrades() {
+            const inputs = document.querySelectorAll('.bulk-grade-input');
+            const grades = [];
+            inputs.forEach(input => {
+                if (input.value !== '') {
+                    grades.push({
+                        sub_question_id: input.getAttribute('data-sub-id'),
+                        real_score: parseFloat(input.value)
+                    });
+                }
+            });
+            
+            if (grades.length === 0) return alert("Please enter at least one grade to save.");
+            
             try {
-                const payload = { grades: [{ sub_question_id: subQId, real_score: parseFloat(val) }] };
+                const payload = { grades: grades };
                 const res = await api.patch(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/submissions/${currentSubmissionId}/grade`, payload);
                 setOutput('out-gp', res);
                 // Reload panel to reflect changes

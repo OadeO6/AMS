@@ -8,7 +8,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, Query, status, File, Form, UploadFile, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from arq import ArqRedis
 from app.core.arq_pool import get_arq_pool
@@ -442,6 +442,40 @@ async def get_marking_guide(
         "questions": guide.parsed_json or [],
         "created_at": guide.created_at,
     })
+
+
+@router.get("/courses/{offering_id}/tasks/{task_id}/questions/export")
+async def export_questions_doc(
+    offering_id: uuid.UUID,
+    task_id: uuid.UUID,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+    template: str = Query("default_questions", description="Template to use for export"),
+):
+    svc = LecturerService(session)
+    file_bytes = await svc.export_questions(current_user, offering_id, task_id, template_name=template)
+    return Response(
+        content=file_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f"attachment; filename=questions_export_{task_id}.docx"},
+    )
+
+
+@router.get("/courses/{offering_id}/tasks/{task_id}/marking-guide/export")
+async def export_marking_guide_doc(
+    offering_id: uuid.UUID,
+    task_id: uuid.UUID,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+    template: str = Query("default_marking_guide", description="Template to use for export"),
+):
+    svc = LecturerService(session)
+    file_bytes = await svc.export_marking_guide(current_user, offering_id, task_id, template_name=template)
+    return Response(
+        content=file_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f"attachment; filename=marking_guide_export_{task_id}.docx"},
+    )
 
 
 @router.patch(

@@ -47,6 +47,7 @@ dependencies = [
     "google-generativeai>=0.8.6",
     "google-genai>=2.10.0",
     "markitdown[all]>=0.1.6",
+    "docxtpl>=0.17.0",
 ]
 
 [dependency-groups]

@@ -10,6 +10,8 @@ Enforces:
 from __future__ import annotations
 
 import uuid
+import io
+import os
 from collections.abc import Sequence
 
 from datetime import datetime, UTC
@@ -619,6 +621,45 @@ class LecturerService:
             "marking_guide_outdated": task.marking_guide_outdated,
             "questions": q_details,
         }
+
+    async def export_questions(
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, template_name: str = "default_questions"
+    ) -> bytes:
+        from docxtpl import DocxTemplate
+        task_data = await self.get_task_detail_response(lecturer, offering_id, task_id)
+        
+        tpl_path = os.path.join(os.path.dirname(__file__), "..", "templates", "docx", f"{template_name}.docx")
+        if not os.path.exists(tpl_path):
+            raise NotFoundError("Template not found")
+            
+        doc = DocxTemplate(tpl_path)
+        doc.render(task_data)
+        
+        file_stream = io.BytesIO()
+        doc.save(file_stream)
+        return file_stream.getvalue()
+
+    async def export_marking_guide(
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, template_name: str = "default_marking_guide"
+    ) -> bytes:
+        from docxtpl import DocxTemplate
+        task_data = await self.get_task_detail_response(lecturer, offering_id, task_id)
+        if not task_data["marking_guide_id"]:
+            raise ValidationError("Task does not have a marking guide.")
+        
+        mg = await self.get_marking_guide(lecturer, offering_id, task_id)
+        task_data["questions"] = mg.parsed_json or []
+        
+        tpl_path = os.path.join(os.path.dirname(__file__), "..", "templates", "docx", f"{template_name}.docx")
+        if not os.path.exists(tpl_path):
+            raise NotFoundError("Template not found")
+            
+        doc = DocxTemplate(tpl_path)
+        doc.render(task_data)
+        
+        file_stream = io.BytesIO()
+        doc.save(file_stream)
+        return file_stream.getvalue()
 
     async def update_task(
         self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, payload: TaskUpdate
