@@ -341,6 +341,7 @@ class StudentService:
             "allow_late_submission": task.allow_late_submission,
             "ai_grading": task.ai_grading,
             "marking_guide_id": task.marking_guide_id,
+            "marking_guide_outdated": task.marking_guide_outdated,
             "created_at": task.created_at,
             "questions": q_details,
         }

@@ -163,37 +163,45 @@
                             <h3 style="border:none">Active Marking Guide</h3>
                             <div id="mg-view">Loading...</div>
                             <button class="btn btn-sm btn-danger mt" onclick="deleteMarkingGuide()">Delete Guide</button>
-                            <pre id="out-mg-delete" class="output"></pre>
                         </div>
 
                         <div class="section-box mt">
-                            <h3 style="border:none">Create/Replace Marking Guide</h3>
-                            <div class="field mt">
-                                <label>Creation Mode</label>
-                                <select id="mg-mode" onchange="toggleMGInputs()">
-                                    <option value="manual">manual (JSON payload)</option>
-                                    <option value="from_text">from_text (AI Parsed)</option>
-                                    <option value="from_document">from_document (AI Parsed URL)</option>
+                            <h3 style="border:none">⚡ Generate Marking Guide (AI)</h3>
+                            <p class="subtitle" style="margin-bottom:10px">Upload a DOCX/PDF marking guide or paste raw rubric text. The AI will extract the structured rubric. The source file is deleted from storage automatically after extraction.</p>
+                            
+                            <div class="field">
+                                <label>Source Type</label>
+                                <select id="mg-gen-mode" onchange="toggleMGGenInputs()">
+                                    <option value="file">Upload File (DOCX, PDF, etc.)</option>
+                                    <option value="text">Raw Text / Rubric Paste</option>
                                 </select>
                             </div>
-                            
-                            <div id="mg-input-manual" class="field mt">
-                                <label>Marking Guide Editor</label>
-                                <div id="mg-manual-builder" style="display:flex; flex-direction:column; gap:16px; margin-top:8px;"></div>
-                                <button class="btn btn-sm btn-ghost mt" onclick="addManualMG()">+ Add Main Question</button>
+                            <div id="mg-gen-file" class="field mt">
+                                <label>Select Document</label>
+                                <input type="file" id="mg-gen-file-input" accept=".pdf,.docx,.doc,.pptx,.ppt,.xlsx,.xls,.txt,.md">
                             </div>
-                            <div id="mg-input-text" class="field mt hidden">
+                            <div id="mg-gen-text" class="field mt hidden">
                                 <label>Raw Rubric Text</label>
-                                <textarea id="mg-val-text" rows="5" placeholder="Paste grading rubric..."></textarea>
-                            </div>
-                            <div id="mg-input-doc" class="field mt hidden">
-                                <label>File URL</label>
-                                <input type="file" id="mg-val-doc">
+                                <textarea id="mg-gen-text-input" rows="5" placeholder="Paste grading rubric text..."></textarea>
                             </div>
 
-                            <button class="btn mt" id="btn-mg-create" onclick="createMarkingGuide()">Set Marking Guide / Preview</button>
-                            <button class="btn btn-secondary hidden mt" id="btn-mg-save-preview" onclick="saveGeneratedMG()">Accept & Save to Task</button>
+                            <button class="btn mt" id="btn-mg-generate" onclick="generateMarkingGuide()">🤖 Generate Preview</button>
+                            <button class="btn btn-secondary hidden mt" id="btn-mg-save-preview" onclick="saveGeneratedMG()">✅ Accept & Save to Task</button>
                             <div id="mg-ai-preview" class="q-tree hidden mt"></div>
+                            <pre id="out-mg-generate" class="output hidden"></pre>
+                        </div>
+
+                        <div class="section-box mt" style="border-style:dashed;">
+                            <h3 style="border:none">✏️ Manual Marking Guide Builder</h3>
+                            <p class="subtitle" style="margin-bottom:10px">Build the marking rubric manually. Use <code>replace=true</code> to overwrite an existing guide.</p>
+                            <div id="mg-manual-builder" style="display:flex; flex-direction:column; gap:16px; margin-top:8px;"></div>
+                            <div class="actions-row mt">
+                                <button class="btn btn-sm btn-ghost" onclick="addManualMG()">+ Add Question</button>
+                                <label style="display:flex; align-items:center; gap:6px; font-size:0.85rem;">
+                                    <input type="checkbox" id="mg-replace"> Replace existing
+                                </label>
+                            </div>
+                            <button class="btn mt" id="btn-mg-create" onclick="saveManualMarkingGuide()">Save Marking Guide</button>
                             <pre id="out-mg-create" class="output hidden"></pre>
                         </div>
                     </div>
@@ -583,49 +591,81 @@
         }
 
         // --- EDITOR: MARKING GUIDE ---
-        function toggleMGInputs() {
-            const mode = document.getElementById('mg-mode').value;
-            document.getElementById('mg-input-manual').classList.toggle('hidden', mode !== 'manual');
-            document.getElementById('mg-input-text').classList.toggle('hidden', mode !== 'from_text');
-            document.getElementById('mg-input-doc').classList.toggle('hidden', mode !== 'from_document');
+        function toggleMGGenInputs() {
+            const mode = document.getElementById('mg-gen-mode').value;
+            document.getElementById('mg-gen-file').classList.toggle('hidden', mode !== 'file');
+            document.getElementById('mg-gen-text').classList.toggle('hidden', mode !== 'text');
         }
 
-        async function createMarkingGuide() {
-            const mode = document.getElementById('mg-mode').value;
-            const payload = { creation_mode: mode };
-            const btn = document.getElementById('btn-mg-create');
-            
+        async function generateMarkingGuide() {
+            const mode = document.getElementById('mg-gen-mode').value;
+            const btn = document.getElementById('btn-mg-generate');
+            const outEl = document.getElementById('out-mg-generate');
+            outEl.classList.add('hidden');
+            document.getElementById('btn-mg-save-preview').classList.add('hidden');
+            document.getElementById('mg-ai-preview').classList.add('hidden');
+
+            let payload = {};
             try {
-                if (mode === 'manual') {
-                    payload.questions = JSON.parse(document.getElementById('mg-val-manual').value);
-                }
-                else if (mode === 'from_text') {
-                    payload.raw_text = document.getElementById('mg-val-text').value;
-                }
-                else if (mode === 'from_document') {
-                    const fileInput = document.getElementById('mg-val-doc');
+                if (mode === 'file') {
+                    const fileInput = document.getElementById('mg-gen-file-input');
                     const fileObj = fileInput?.files?.[0];
-                    if (!fileObj) return alert("Please select a file first.");
-                    
-                    btn.disabled = true; btn.textContent = "Uploading...";
+                    if (!fileObj) return alert('Please select a file first.');
+                    btn.disabled = true; btn.textContent = 'Uploading...';
                     const fd = new FormData();
                     fd.append('file', fileObj);
                     const uploadRes = await api.upload('/upload', fd);
                     payload.file_url = uploadRes.file_url;
+                } else {
+                    payload.source_text = document.getElementById('mg-gen-text-input').value.trim();
+                    if (!payload.source_text) return alert('Please enter some rubric text.');
                 }
-            } catch (e) { 
-                btn.disabled = false; btn.textContent = "Create Marking Guide";
-                return alert("Invalid input: " + e.message); 
+            } catch (e) {
+                btn.disabled = false; btn.textContent = '🤖 Generate Preview';
+                return alert('Upload failed: ' + e.message);
             }
 
-            btn.disabled = true; btn.textContent = mode === 'manual' ? "Saving..." : "AI Parsing...";
+            btn.disabled = true; btn.textContent = '🤖 AI Parsing...';
             try {
-                const res = await api.post(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/marking-guide`, payload);
+                const res = await api.post(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/marking-guide/generate`, payload);
+                generatedMGPreview = res.questions;
+                renderAIQPreview(generatedMGPreview, 'mg-ai-preview');
+                document.getElementById('btn-mg-save-preview').classList.remove('hidden');
+                showToast('Preview generated — review then click Accept & Save', 'success');
+            } catch (e) {
+                outEl.classList.remove('hidden');
+                setOutput('out-mg-generate', e.data || e.message, true);
+            } finally {
+                btn.disabled = false; btn.textContent = '🤖 Generate Preview';
+            }
+        }
+
+        async function saveManualMarkingGuide() {
+            const btn = document.getElementById('btn-mg-create');
+            const outEl = document.getElementById('out-mg-create');
+            outEl.classList.add('hidden');
+
+            // Fix numbering
+            manualMGs.forEach((q, i) => {
+                q.number = i + 1;
+                q.sub_questions.forEach((sq, j) => { sq.number = j + 1; });
+            });
+            if (!manualMGs.length) return alert('Add at least one question first.');
+
+            const replace = document.getElementById('mg-replace').checked;
+            btn.disabled = true; btn.textContent = 'Saving...';
+            try {
+                const res = await api.post(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/marking-guide`, { questions: manualMGs, replace });
+                outEl.classList.remove('hidden');
                 setOutput('out-mg-create', res);
-                showToast("Marking Guide Created");
+                showToast('Marking Guide Saved', 'success');
                 await reloadCurrentTask();
-            } catch (e) { setOutput('out-mg-create', e.data || e.message, true); }
-            finally { btn.disabled = false; btn.textContent = "Set Marking Guide"; }
+            } catch (e) {
+                outEl.classList.remove('hidden');
+                setOutput('out-mg-create', e.data || e.message, true);
+            } finally {
+                btn.disabled = false; btn.textContent = 'Save Marking Guide';
+            }
         }
 
         async function deleteMarkingGuide() {
@@ -946,76 +986,25 @@
         function removeManualMGSQ(qIndex, sqIndex) { manualMGs[qIndex].sub_questions.splice(sqIndex, 1); renderManualMGBuilder(); }
 
         window.createMarkingGuide = async function() {
-            const mode = document.getElementById('mg-mode').value;
-            const payload = { creation_mode: mode };
-            const btn = document.getElementById('btn-mg-create');
-            
-            try {
-                if (mode === 'manual') {
-                    // Fix numbering
-                    manualMGs.forEach((q, i) => {
-                        q.number = i + 1;
-                        q.sub_questions.forEach((sq, j) => { sq.number = j + 1; });
-                    });
-                    payload.questions = manualMGs;
-                }
-                else if (mode === 'from_text') {
-                    payload.raw_text = document.getElementById('mg-val-text').value;
-                }
-                else if (mode === 'from_document') {
-                    const fileInput = document.getElementById('mg-val-doc');
-                    const fileObj = fileInput?.files?.[0];
-                    if (!fileObj) return alert("Please select a file first.");
-                    
-                    btn.disabled = true; btn.textContent = "Uploading...";
-                    const fd = new FormData();
-                    fd.append('file', fileObj);
-                    const uploadRes = await api.upload('/upload', fd);
-                    payload.file_url = uploadRes.file_url;
-                }
-            } catch (e) { 
-                btn.disabled = false; btn.textContent = "Set Marking Guide / Preview";
-                return alert("Invalid input: " + e.message); 
-            }
-
-            btn.disabled = true; btn.textContent = mode === 'manual' ? "Saving..." : "AI Parsing...";
-            document.getElementById('btn-mg-save-preview').classList.add('hidden');
-            document.getElementById('mg-ai-preview').classList.add('hidden');
-            document.getElementById('out-mg-create').classList.add('hidden');
-
-            try {
-                const res = await api.post(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/marking-guide`, payload);
-                if (mode === 'manual') {
-                    document.getElementById('out-mg-create').classList.remove('hidden');
-                    setOutput('out-mg-create', res);
-                    showToast("Marking Guide Created");
-                    await reloadCurrentTask();
-                } else {
-                    // Preview
-                    generatedMGPreview = res.marking_guide.questions;
-                    renderAIQPreview(generatedMGPreview, 'mg-ai-preview');
-                    document.getElementById('btn-mg-save-preview').classList.remove('hidden');
-                }
-            } catch (e) { 
-                document.getElementById('out-mg-create').classList.remove('hidden');
-                setOutput('out-mg-create', e.data || e.message, true); 
-            }
-            finally { btn.disabled = false; btn.textContent = "Set Marking Guide / Preview"; }
+            await saveManualMarkingGuide();
         };
 
         async function saveGeneratedMG() {
             if (!generatedMGPreview) return;
+            const outEl = document.getElementById('out-mg-generate');
+            outEl.classList.add('hidden');
             try {
-                const payload = { creation_mode: 'manual', questions: generatedMGPreview };
-                const res = await api.post(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/marking-guide`, payload);
-                document.getElementById('out-mg-create').classList.remove('hidden');
-                setOutput('out-mg-create', res);
-                showToast("Saved AI marking guide to task", "success");
+                const replace = true; // preview acceptance always replaces
+                const res = await api.post(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/marking-guide`, { questions: generatedMGPreview, replace });
+                outEl.classList.remove('hidden');
+                setOutput('out-mg-generate', res);
+                showToast('Saved AI marking guide to task', 'success');
                 document.getElementById('btn-mg-save-preview').classList.add('hidden');
+                document.getElementById('mg-ai-preview').classList.add('hidden');
                 await reloadCurrentTask();
-            } catch (e) { 
-                document.getElementById('out-mg-create').classList.remove('hidden');
-                setOutput('out-mg-create', e.data || e.message, true); 
+            } catch (e) {
+                outEl.classList.remove('hidden');
+                setOutput('out-mg-generate', e.data || e.message, true);
             }
         }
         
