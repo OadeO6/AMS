@@ -185,7 +185,7 @@ class SemesterUpdateResponse(BaseModel):
 class JobDetail(BaseModel):
     function: str
     enqueue_time: datetime
-    job_try: int
+    job_try: int | None = None
     job_id: str | None = None
     args: list | tuple = []
     kwargs: dict = {}
