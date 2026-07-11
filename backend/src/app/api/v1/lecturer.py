@@ -35,7 +35,6 @@ from app.schemas.task import (
     SubmissionResponse,
     SubmissionDetailResponse,
     TaskCreate,
-    TaskCreationMode,
     TaskResponse,
     TaskUpdate,
     TaskCreateResponse,
@@ -54,6 +53,8 @@ from app.schemas.task import (
     MarkingGuideCreateRequest,
     MarkingGuideCreateResponse,
     MarkingGuideUpdateRequest,
+    GenerateMarkingGuideRequest,
+    GenerateMarkingGuideResponse,
     LateSubmissionToggleRequest,
     LateSubmissionToggleResponse,
     PublishedTaskInfo,
@@ -369,6 +370,34 @@ async def generate_questions(
 
 
 @router.post(
+    "/courses/{offering_id}/tasks/{task_id}/marking-guide/generate",
+    response_model=GenerateMarkingGuideResponse,
+    status_code=status.HTTP_200_OK,
+    summary="AI-generate a marking guide preview (not persisted)",
+)
+async def generate_marking_guide(
+    offering_id: uuid.UUID,
+    task_id: uuid.UUID,
+    payload: GenerateMarkingGuideRequest,
+    current_user: AuthorizedLecturer,
+    request: Request,
+    session: DBSession,
+):
+    if not settings.GEMINI_API_KEY:
+        from app.exceptions import ServiceUnavailableError
+        raise ServiceUnavailableError(detail="AI features require GEMINI_API_KEY")
+
+    wrapper = GeminiClientWrapper(
+        api_key=settings.GEMINI_API_KEY,
+        model_id=settings.GEMINI_MODEL,
+        rate_limiter=getattr(request.app.state, "tutor_rate_limiter", None),
+    )
+    svc = LecturerService(session, gemini_wrapper=wrapper)
+    questions = await svc.generate_marking_guide(current_user, offering_id, task_id, payload)
+    return GenerateMarkingGuideResponse(questions=questions)
+
+
+@router.post(
     "/courses/{offering_id}/tasks/{task_id}/marking-guide",
     response_model=MarkingGuideCreateResponse,
     status_code=status.HTTP_201_CREATED,
@@ -378,24 +407,9 @@ async def create_marking_guide(
     task_id: uuid.UUID,
     payload: MarkingGuideCreateRequest,
     current_user: AuthorizedLecturer,
-    request: Request,
     session: DBSession,
 ):
-    wrapper = None
-    if payload.creation_mode != TaskCreationMode.manual:
-        if not settings.GEMINI_API_KEY:
-            from app.exceptions import ServiceUnavailableError
-            import structlog
-            structlog.get_logger().warning("create_marking_guide called for AI parsing but GEMINI_API_KEY is not set")
-            raise ServiceUnavailableError(detail="AI features require GEMINI_API_KEY")
-            
-        wrapper = GeminiClientWrapper(
-            api_key=settings.GEMINI_API_KEY,
-            model_id=settings.GEMINI_MODEL,
-            rate_limiter=getattr(request.app.state, "tutor_rate_limiter", None),
-        )
-        
-    svc = LecturerService(session, gemini_wrapper=wrapper)
+    svc = LecturerService(session)
     guide = await svc.create_marking_guide(current_user, offering_id, task_id, payload)
     guide_response = MarkingGuideResponse.model_validate({
         "id": guide.id,

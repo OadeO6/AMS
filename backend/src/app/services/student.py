@@ -275,7 +275,8 @@ class StudentService:
         await self._ensure_registered_and_approved(student, offering_id)
         # Note: In a complete implementation, 'status' filtering (upcoming, ungraded etc)
         # requires complex joins with Submission. For now we fetch all tasks.
-        return await self.task_repo.list_by_offering(offering_id)
+        tasks = await self.task_repo.list_by_offering(offering_id)
+        return [t for t in tasks if t.status != "draft" and (status is None or t.status == status)]
 
     async def list_task_summaries(
         self, student: User, offering_id: uuid.UUID, status: str | None = None
@@ -302,7 +303,7 @@ class StudentService:
         """Get a single task along with its labelled, hierarchical questions."""
         await self._ensure_registered_and_approved(student, offering_id)
         task = await self.task_repo.get_by_id(task_id)
-        if not task or task.offering_id != offering_id:
+        if not task or task.offering_id != offering_id or task.status == "draft":
             raise NotFoundError("Task not found")
 
         all_questions = await self.question_repo.list_by_task(task_id)

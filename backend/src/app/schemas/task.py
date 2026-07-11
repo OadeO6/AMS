@@ -20,6 +20,8 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -193,29 +195,56 @@ class MarkingGuideQuestion(BaseModel):
 
 
 class MarkingGuideCreateRequest(BaseModel):
-    """Create a marking guide.
+    """Save a marking guide to the task.
 
-    Two paths — at least one must be provided:
-    - **Document path:** provide file_url or raw_text — AI parses it and returns structured questions.
-    - **Manual path:** provide questions — teacher fills in marking rubric directly (no AI parsing).
+    Accepts a fully-structured questions list that matches the task's question numbers.
+    Set `replace=True` to atomically replace an existing marking guide; the default
+    (False) returns a 400 if the task already has a guide.
     """
 
     model_config = ConfigDict()
 
-    creation_mode: TaskCreationMode = TaskCreationMode.manual
+    questions: list[MarkingGuideQuestion]
+    replace: bool = False
+
+
+class GenerateMarkingGuideRequest(BaseModel):
+    """Request to AI-generate a marking guide preview from a document or text.
+
+    Exactly one of file_url or source_text must be provided.
+    The original task questions are passed in automatically by the backend for
+    cross-validation — the caller does not need to supply them.
+    """
+
+    model_config = ConfigDict()
+
     file_url: str | None = None
-    raw_text: str | None = None
-    questions: list[MarkingGuideQuestion] | None = None   # manual path
+    source_text: str | None = None
 
     @model_validator(mode="after")
-    def validate_mode(self) -> MarkingGuideCreateRequest:
-        if self.creation_mode == TaskCreationMode.from_document and not self.file_url:
-            raise ValueError("file_url is required when creation_mode is from_document")
-        if self.creation_mode == TaskCreationMode.from_text and not self.raw_text:
-            raise ValueError("raw_text is required when creation_mode is from_text")
-        if self.creation_mode == TaskCreationMode.manual and not self.questions:
-            raise ValueError("questions array is required when creation_mode is manual")
+    def validate_source(self) -> GenerateMarkingGuideRequest:
+        if not self.file_url and not self.source_text:
+            raise ValueError("Either file_url or source_text must be provided.")
         return self
+
+
+class GenerateMarkingGuideResponse(BaseModel):
+    """Preview-only AI-generated marking guide. Not persisted until POST /marking-guide."""
+
+    questions: list[MarkingGuideQuestion]
+
+
+class MarkingGuideParseResult(BaseModel):
+    """Result of AI parsing a marking guide document."""
+    
+    status: Literal["success", "error"] = Field(
+        description="Must be 'success' if parsing is valid, or 'error' if validation fails."
+    )
+    error: str | None = Field(
+        default=None, 
+        description="If status is 'error', provide a detailed error message explaining exactly why it failed."
+    )
+    questions: list[MarkingGuideQuestion] = Field(default_factory=list)
 
 
 class MarkingGuideUpdateRequest(BaseModel):
@@ -302,6 +331,7 @@ class TaskResponse(BaseModel):
     allow_late_submission: bool
     ai_grading: bool
     marking_guide_id: uuid.UUID | None
+    marking_guide_outdated: bool
     created_at: datetime
 
 
@@ -323,6 +353,7 @@ class TaskListItem(BaseModel):
     question_count: int
     total_score: float
     allow_late_submission: bool
+    marking_guide_outdated: bool
 
 
 class TaskListResponse(BaseModel):
@@ -340,6 +371,7 @@ class TaskDetailResponse(BaseModel):
     allow_late_submission: bool
     total_score: float
     marking_guide_id: uuid.UUID | None
+    marking_guide_outdated: bool
     questions: list[QuestionDetailResponse]
 
 

@@ -1,4 +1,4 @@
-import logging
+import structlog
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.course import Course
 from app.models.tutor import GeminiUsageLog
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger()
 
 # ------------------------------------------------------------------
 # Turn Context Types
@@ -391,7 +391,12 @@ class GeminiClientWrapper:
             if hasattr(e, "response") and hasattr(e.response, "headers"):
                 headers = dict(e.response.headers)
             logger.error("generate_content_json failed", call_type=call_type, error=str(e))
-            raise
+            
+            from app.exceptions import AppException
+            from google.genai.errors import ClientError
+            if isinstance(e, ClientError):
+                raise AppException(status_code=e.code or 500, detail=f"Gemini API Error: {e.message}") from e
+            raise AppException(status_code=500, detail=f"AI generation failed: {str(e)}") from e
 
         finally:
             self.rate_limiter.report_result(status_code, headers)

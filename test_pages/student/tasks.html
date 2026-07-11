@@ -77,7 +77,12 @@
                         <div id="q-container"></div>
                         
                         <div id="submit-actions" class="mt hidden">
-                            <button id="btn-submit" class="btn" onclick="submitTask()">Submit Answers</button>
+                            <div style="margin-bottom: 12px; padding: 12px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius);">
+                                <label for="task-file-upload" style="display:block; margin-bottom:8px; font-weight:500;">Upload Submission Document:</label>
+                                <input type="file" id="task-file-upload" class="btn-sm" style="width: 100%;">
+                                <div style="font-size: 0.8rem; color: var(--text-dim); margin-top: 6px;">Upload a single PDF or Word document containing all your answers.</div>
+                            </div>
+                            <button id="btn-submit" class="btn" onclick="submitTask()">Submit Task</button>
                             <pre id="submit-out" class="output hidden"></pre>
                         </div>
                     </div>
@@ -236,18 +241,7 @@
                     html += `
                         <div class="sq-block">
                             <div class="sq-head">${q.number}.${sq.number}. ${sq.text} <span class="task-meta">(${sq.score} pts)</span></div>
-                    `;
-                    if (!isReadOnly) {
-                        html += `
-                            <div class="ans-field">
-                                <textarea id="ans_${sq.id}" placeholder="Type your answer here..."></textarea>
-                                <div class="file-mock">
-                                    <input type="file" id="file_${sq.id}" style="flex:1" class="btn-sm">
-                                </div>
-                            </div>
-                        `;
-                    }
-                    html += `</div>`;
+                        </div>`;
                 }
                 html += `</div>`;
             }
@@ -300,47 +294,22 @@
             const btn = document.getElementById('btn-submit');
             const out = document.getElementById('submit-out');
             
-            const answers = [];
-            for (const q of currentTask.questions) {
-                for (const sq of q.sub_questions) {
-                    const txt = document.getElementById(`ans_${sq.id}`)?.value.trim();
-                    const fileInput = document.getElementById(`file_${sq.id}`);
-                    const fileObj = fileInput?.files?.[0];
-                    let fileUrl = null;
-                    
-                    if (fileObj) {
-                        try {
-                            const fd = new FormData();
-                            fd.append('file', fileObj);
-                            const uploadRes = await api.upload('/upload', fd);
-                            fileUrl = uploadRes.file_url;
-                        } catch (err) {
-                            alert("Failed to upload file for Q" + q.number + "." + sq.number);
-                            btn.disabled = false;
-                            btn.textContent = 'Submit Answers';
-                            return;
-                        }
-                    }
-
-                    if (txt || fileUrl) {
-                        answers.push({
-                            question_id: sq.id,
-                            selected_option: null,
-                            text_answer: txt || null,
-                            file_url: fileUrl
-                        });
-                    }
-                }
-            }
-
-            if (answers.length === 0) {
-                return alert("You haven't answered any questions!");
+            const fileInput = document.getElementById('task-file-upload');
+            const fileObj = fileInput?.files?.[0];
+            
+            if (!fileObj) {
+                return alert("You must upload a document to submit this task!");
             }
 
             btn.disabled = true;
             btn.textContent = 'Submitting...';
             try {
-                const res = await api.post(`/student/courses/${courseId}/tasks/${currentTask.id}/submit`, { answers });
+                const fd = new FormData();
+                fd.append('file', fileObj);
+                const uploadRes = await api.upload('/upload', fd);
+                const fileUrl = uploadRes.file_url;
+
+                const res = await api.post(`/student/courses/${courseId}/tasks/${currentTask.id}/submit`, { file_url: fileUrl });
                 out.classList.remove('hidden');
                 setOutput('submit-out', res);
                 showToast('Task submitted successfully!', 'success');
@@ -352,7 +321,7 @@
                 setOutput('submit-out', e.data || e.message, true);
             } finally {
                 btn.disabled = false;
-                btn.textContent = 'Submit Answers';
+                btn.textContent = 'Submit Task';
             }
         }
     </script>

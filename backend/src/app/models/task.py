@@ -69,6 +69,10 @@ class Task(Base, TimestampMixin):
     ai_grading: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    marking_guide_outdated: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false",
+        doc="True if task questions were updated after marking guide creation."
+    )
     # 1:1 FK to MarkingGuide. NULL = no guide yet.
     # Added via use_alter / post-creation FK to break circular dependency.
     marking_guide_id: Mapped[uuid.UUID | None] = mapped_column(

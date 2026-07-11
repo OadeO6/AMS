@@ -72,6 +72,8 @@ async def download_material(material_id: uuid.UUID, session: DBSession, current_
     return JSONResponse(status_code=status.HTTP_200_OK, content={"url": url})
 
 
+SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".doc", ".pptx", ".ppt", ".xlsx", ".xls", ".txt", ".md", ".csv"}
+
 @router.post(
     "/upload",
     response_model=FileUploadResponse,
@@ -82,6 +84,16 @@ async def upload_file_generic(
     current_user: CurrentUser,
     file: UploadFile = File(...),
 ):
+    import os
+    from app.exceptions import AppException
+    
+    ext = os.path.splitext(file.filename)[1].lower() if file.filename else ""
+    if ext not in SUPPORTED_EXTENSIONS:
+        raise AppException(
+            status_code=status.HTTP_400_BAD_REQUEST, 
+            detail=f"Unsupported file type '{ext}'. Supported types: {', '.join(SUPPORTED_EXTENSIONS)}"
+        )
+
     from app.services.storage import storage_service
     object_key = await storage_service.upload_file(
         file.file,

@@ -173,9 +173,20 @@ async def test_lecturer_task_full_lifecycle(
     # ------------------------------------------------------------------ #
     # 8. Create marking guide (file_url path)
     # ------------------------------------------------------------------ #
+    # First generate the marking guide
+    gen_resp = await async_client.post(
+        f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/marking-guide/generate",
+        json={"file_url": "s3://bucket/guide.pdf"},
+        headers=headers,
+    )
+    assert gen_resp.status_code == 200, gen_resp.text
+    generated_questions = gen_resp.json()["questions"]
+    assert len(generated_questions) > 0
+
+    # Then save it
     resp = await async_client.post(
         f"/api/v1/lecturer/courses/{offering_id}/tasks/{task_id}/marking-guide",
-        json={"creation_mode": "from_document", "file_url": "s3://bucket/guide.pdf"},
+        json={"questions": generated_questions},
         headers=headers,
     )
     assert resp.status_code == 201, resp.text

@@ -50,6 +50,7 @@ from app.schemas.task import (
     TaskUpdate,
     MarkingGuideCreateRequest,
     MarkingGuideUpdateRequest,
+    GenerateMarkingGuideRequest,
 )
 from app.services.storage import storage_service
 from app.services.task_ai import TaskAIService
@@ -571,6 +572,7 @@ class LecturerService:
                 "question_count": main_q_count,
                 "total_score": total_score,
                 "allow_late_submission": task.allow_late_submission,
+                "marking_guide_outdated": task.marking_guide_outdated,
             })
         return {"tasks": items}
 
@@ -614,6 +616,7 @@ class LecturerService:
             "allow_late_submission": task.allow_late_submission,
             "total_score": sum(q["score"] for q in q_details),
             "marking_guide_id": task.marking_guide_id,
+            "marking_guide_outdated": task.marking_guide_outdated,
             "questions": q_details,
         }
 
@@ -680,33 +683,67 @@ class LecturerService:
     async def create_marking_guide(
         self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, payload: MarkingGuideCreateRequest
     ) -> MarkingGuide:
+        """Persist a structured marking guide. Accepts only pre-built question JSON.
+        
+        If replace=True and a guide already exists, the old guide is deleted first.
+        If replace=False (default) and a guide already exists, raises ValidationError.
+        Validates that guide question numbers are a subset of existing task question numbers.
+        """
         task = await self.get_task(lecturer, offering_id, task_id)
+
         if task.marking_guide_id:
-            raise ValidationError("Task already has a marking guide. Delete it to replace.")
+            if not payload.replace:
+                raise ValidationError(
+                    "Task already has a marking guide. Use replace=true to overwrite it."
+                )
+            # Delete the existing guide first, then reload task
+            await self.delete_marking_guide(lecturer, offering_id, task_id)
+            task = await self.get_task(lecturer, offering_id, task_id)
 
-        if not payload.file_url and not payload.raw_text and not payload.questions:
-            raise ValidationError("Must provide file_url, raw_text, or questions.")
-
-        if payload.questions:
-            # Manual path — teacher provides the full MarkingGuideQuestion list directly
-            guide_questions = [q.model_dump() for q in payload.questions]
-        else:
-            # Document/text path — AI returns list[MarkingGuideQuestion] shape
-            ai = self._get_task_ai()
-            guide_questions = await ai.parse_marking_guide(
-                source_text=payload.raw_text, file_url=payload.file_url
+        # Soft-validate: guide question numbers must be a subset of task question numbers
+        task_questions_list = await self.list_questions(lecturer, offering_id, task_id)
+        task_q_numbers = {q["number"] for q in task_questions_list}
+        guide_q_numbers = {q.number for q in payload.questions}
+        invalid = guide_q_numbers - task_q_numbers
+        if invalid:
+            raise ValidationError(
+                f"Marking guide references question number(s) {sorted(invalid)} "
+                f"that do not exist on this task."
             )
 
+        guide_questions = [q.model_dump() for q in payload.questions]
         guide = await self.marking_guide_repo.create(
             task_id=task.id,
+            file_url=None,
+            raw_text=None,
+            parsed_json=guide_questions,
+        )
+        await self.task_repo.update(task, marking_guide_id=guide.id, marking_guide_outdated=False)
+        return guide
+
+    async def generate_marking_guide(
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, payload: GenerateMarkingGuideRequest
+    ) -> list[dict]:
+        """AI-parse a marking guide from a document or text. Preview-only — nothing is persisted.
+        
+        The source file is deleted from storage after extraction since it was uploaded
+        only for this temporary extraction purpose.
+        """
+        import json
+        await self.get_task(lecturer, offering_id, task_id)
+
+        # Fetch existing questions to pass for cross-validation
+        original_questions = await self.list_questions(lecturer, offering_id, task_id)
+        original_questions_json = json.dumps(original_questions, default=str) if original_questions else None
+
+        ai = self._get_task_ai()
+        return await ai.parse_marking_guide(
+            source_text=payload.source_text,
             file_url=payload.file_url,
-            raw_text=payload.raw_text,
-            parsed_json=guide_questions,   # stored as list in the JSONB column
+            original_questions_json=original_questions_json,
+            delete_source_file=True,  # clean up the upload after extraction
         )
 
-        # Link to task
-        await self.task_repo.update(task, marking_guide_id=guide.id)
-        return guide
 
     async def get_marking_guide(
         self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID
@@ -725,6 +762,11 @@ class LecturerService:
         """Atomic full-replace of the marking guide questions list."""
         guide = await self.get_marking_guide(lecturer, offering_id, task_id)
         guide_questions = [q.model_dump() for q in payload.questions]
+        
+        # Reset outdated flag on the task since it is being manually updated
+        task = await self.get_task(lecturer, offering_id, task_id)
+        await self.task_repo.update(task, marking_guide_outdated=False)
+        
         return await self.marking_guide_repo.update(guide, parsed_json=guide_questions)
 
     async def delete_marking_guide(
@@ -774,6 +816,10 @@ class LecturerService:
                 "text": mq.text, "score": sum(sq["score"] for sq in sub_results),
                 "sub_questions": sub_results
             })
+            
+        if task.marking_guide_id:
+            await self.task_repo.update(task, marking_guide_outdated=True)
+            
         return q_details
 
     async def list_questions(
@@ -808,7 +854,8 @@ class LecturerService:
         # Returns preview JSON, NOT saved to DB
         ai = self._get_task_ai()
         return await ai.generate_questions(
-            source_text=payload.source_text, file_url=payload.file_url
+            source_text=payload.source_text, file_url=payload.file_url,
+            delete_source_file=True,  # clean up the upload after extraction
         )
 
     # -----------------------------------------------------------------------

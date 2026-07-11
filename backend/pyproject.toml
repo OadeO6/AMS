@@ -43,10 +43,10 @@ dependencies = [
     # Rate limiting
     "slowapi>=0.1.9",
     "python-multipart>=0.0.26",
-    # Object storage — async S3-compatible client (MinIO, AWS S3, Cloudflare R2, etc.)
     "aioboto3>=13.0.0",
     "google-generativeai>=0.8.6",
     "google-genai>=2.10.0",
+    "markitdown[all]>=0.1.6",
 ]
 
 [dependency-groups]
@@ -80,6 +80,7 @@ packages = ["src/app"]
 
 [tool.uv]
 package = true
+prerelease = "allow"
 
 # ---------------------------------------------------------------------------
 # Ruff — linter + formatter

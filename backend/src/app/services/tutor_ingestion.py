@@ -96,21 +96,36 @@ class TutorIngestionService:
             store_name = await self.provision_file_search_store(material.offering_id)
             
             # Download file from storage to temp file
-            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
+            _, ext = os.path.splitext(material.file_url)
+            ext = ext.lower() if ext else ".tmp"
+            
+            with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as tmp:
                 tmp_path = tmp.name
                 
             try:
                 await storage_service.download_file_to_path(material.file_url, tmp_path)
                 
+                upload_path = tmp_path
+                
+                # Convert unsupported files to Markdown
+                if ext in [".docx", ".doc", ".pptx", ".ppt", ".xlsx", ".xls"]:
+                    from markitdown import MarkItDown
+                    md = MarkItDown()
+                    result = md.convert(tmp_path)
+                    
+                    # Create a new temp file for the markdown output
+                    with tempfile.NamedTemporaryFile(delete=False, suffix=".md", mode="w") as md_tmp:
+                        md_tmp.write(f"Source: {material.title}\n\n{result.text_content}")
+                        upload_path = md_tmp.name
+                
                 # Upload to Gemini and add to store
                 gemini_filename = await self.wrapper.upload_file_to_store(
                     db=self.session,
-                    file_path=tmp_path,
+                    file_path=upload_path,
                     display_name=f"{material.title} ({material.id})",
                     store_name=store_name,
                     call_type="ingestion"
                 )
-                
                 # Update status
                 status_record.gemini_document_name = gemini_filename
                 status_record.status = "indexed"
@@ -120,6 +135,8 @@ class TutorIngestionService:
             finally:
                 if os.path.exists(tmp_path):
                     os.unlink(tmp_path)
+                if 'upload_path' in locals() and upload_path != tmp_path and os.path.exists(upload_path):
+                    os.unlink(upload_path)
                     
             await self.session.commit()
             
