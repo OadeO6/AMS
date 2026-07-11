@@ -177,3 +177,28 @@ class SemesterActivateResponse(BaseModel):
 class SemesterUpdateResponse(BaseModel):
     message: str
     semester: SemesterResponse
+
+# ---------------------------------------------------------------------------
+# Background Queue Monitoring
+# ---------------------------------------------------------------------------
+
+class JobDetail(BaseModel):
+    function: str
+    enqueue_time: datetime
+    job_try: int
+    job_id: str | None = None
+    args: list | tuple = []
+    kwargs: dict = {}
+
+class JobResultDetail(JobDetail):
+    success: bool
+    result: str | None = None
+    start_time: datetime
+    finish_time: datetime
+    queue_name: str
+
+class QueueStatusResponse(BaseModel):
+    queued_count: int
+    completed_count: int
+    queued_jobs: list[JobDetail]
+    completed_jobs: list[JobResultDetail]

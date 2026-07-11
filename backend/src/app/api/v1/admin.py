@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, status, Depends
 from fastapi.responses import JSONResponse
+from arq import ArqRedis
 
+from app.core.arq_pool import get_arq_pool
 from app.dependencies import DBSession
 from app.middleware.auth import require_role
 from app.models.user import UserRole
@@ -34,6 +36,7 @@ from app.schemas.admin import (
     DepartmentListResponse, DepartmentCreateResponse, DepartmentDetailResponse, DepartmentUpdateResponse,
     SessionListResponse, SessionCreateResponse, SessionUpdateResponse, SessionDetailResponse,
     SemesterActivateResponse, SemesterUpdateResponse,
+    QueueStatusResponse,
 )
 from app.schemas.user import AuthorizeStaffRequest, BulkAuthorizeResponse, UserListResponse, UserPublic
 from app.services.admin import AdminService
@@ -293,4 +296,49 @@ async def authorize_staff(
         message=f"Authorized {authorized} lecturers.",
         authorized=authorized,
         failed=failed,
+    )
+
+# ---------------------------------------------------------------------------
+# Background Jobs
+# ---------------------------------------------------------------------------
+
+@router.get("/queue", response_model=QueueStatusResponse, status_code=status.HTTP_200_OK)
+async def get_queue_status(
+    arq: ArqRedis = Depends(get_arq_pool),
+) -> QueueStatusResponse:
+    """Returns the currently queued and recently completed background jobs in ARQ."""
+    queued = await arq.queued_jobs()
+    queued_jobs = []
+    for q in queued:
+        queued_jobs.append({
+            "function": q.function,
+            "enqueue_time": q.enqueue_time,
+            "job_try": q.job_try,
+            "job_id": q.job_id,
+            "args": list(q.args),
+            "kwargs": q.kwargs,
+        })
+        
+    completed = await arq.all_job_results()
+    completed_jobs = []
+    for c in completed:
+        completed_jobs.append({
+            "function": c.function,
+            "enqueue_time": c.enqueue_time,
+            "job_try": c.job_try,
+            "job_id": c.job_id,
+            "args": list(c.args),
+            "kwargs": c.kwargs,
+            "success": c.success,
+            "result": str(c.result) if c.result is not None else None,
+            "start_time": c.start_time,
+            "finish_time": c.finish_time,
+            "queue_name": c.queue_name,
+        })
+        
+    return QueueStatusResponse(
+        queued_count=len(queued_jobs),
+        completed_count=len(completed_jobs),
+        queued_jobs=queued_jobs,
+        completed_jobs=completed_jobs
     )
