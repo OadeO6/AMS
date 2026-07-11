@@ -338,9 +338,12 @@ async def ingest_material_task(ctx: dict[str, Any], material_id: str) -> None:
         rate_limiter=rate_limiter
     )
 
-    async with session_factory() as session:
-        svc = TutorIngestionService(session, wrapper)
-        await svc.ingest_material(mat_uuid)
+    try:
+        async with session_factory() as session:
+            svc = TutorIngestionService(session, wrapper)
+            await svc.ingest_material(mat_uuid)
+    finally:
+        await rate_limiter.stop()
 
 async def unindex_material_task(ctx: dict[str, Any], material_id: str) -> None:
     """ARQ task: Un-index a Material from the AI Tutor."""
@@ -361,9 +364,12 @@ async def unindex_material_task(ctx: dict[str, Any], material_id: str) -> None:
         rate_limiter=rate_limiter
     )
 
-    async with session_factory() as session:
-        svc = TutorIngestionService(session, wrapper)
-        await svc.unindex_material(mat_uuid)
+    try:
+        async with session_factory() as session:
+            svc = TutorIngestionService(session, wrapper)
+            await svc.unindex_material(mat_uuid)
+    finally:
+        await rate_limiter.stop()
 
 # ---------------------------------------------------------------------------
 # ARQ Worker Settings
