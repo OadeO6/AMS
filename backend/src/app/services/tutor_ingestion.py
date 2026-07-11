@@ -119,12 +119,14 @@ class TutorIngestionService:
                         upload_path = md_tmp.name
                 
                 # Upload to Gemini and add to store
+                custom_metadata = [{"key": "material_type", "string_value": material.type}]
                 gemini_filename = await self.wrapper.upload_file_to_store(
                     db=self.session,
                     file_path=upload_path,
                     display_name=f"{material.title} ({material.id})",
                     store_name=store_name,
-                    call_type="ingestion"
+                    call_type="ingestion",
+                    custom_metadata=custom_metadata
                 )
                 # Update status
                 status_record.gemini_document_name = gemini_filename

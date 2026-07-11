@@ -58,7 +58,7 @@ async def main():
         r_up = await c.post(
             f"{API}/lecturer/courses/{SHARED_OFF}/materials",
             headers=h1,
-            data={"title": f"G3-F1-{int(run_start_ts)}", "type": "note", "visibility": "both"},
+            data={"title": f"G3-F1-{int(run_start_ts)}", "type": "main_material", "visibility": "both"},
             files={"file": ("f1.pdf", data, "application/pdf")},
         )
         mat_id = r_up.json()["material"]["id"] if r_up.status_code == 201 else None

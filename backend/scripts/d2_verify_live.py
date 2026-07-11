@@ -101,7 +101,7 @@ async def run():
                 files={"file": ("d2_live_test.txt", file_data, "text/plain")},
                 data={
                     "title": "D2 Live Verify Test",
-                    "type": "note",
+                    "type": "main_material",
                     "visibility": "ai_only",
                 },
             )

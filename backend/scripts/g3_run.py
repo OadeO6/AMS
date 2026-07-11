@@ -105,7 +105,7 @@ async def main():
         r_up = await c.post(
             f"{API}/lecturer/courses/{SHARED_OFF}/materials",
             headers=h1,
-            data={"title": f"G3-LIVE-{ts_now}", "type": "note", "visibility": "both"},
+            data={"title": f"G3-LIVE-{ts_now}", "type": "main_material", "visibility": "both"},
             files={"file": ("g3_test.pdf", pdf_data, "application/pdf")},
         )
         up_body = r_up.json() if r_up.text else {}
@@ -362,7 +362,7 @@ async def main():
             d2 = f.read()
         r_a = await c.post(f"{API}/lecturer/courses/{L1_ONLY_OFF}/materials",
                            headers=h1,
-                           data={"title": "G3-Auth-L1", "type": "note", "visibility": "students_only"},
+                           data={"title": "G3-Auth-L1", "type": "main_material", "visibility": "students_only"},
                            files={"file": ("a.pdf", d2, "application/pdf")})
         a_id = r_a.json().get("material", {}).get("id") if r_a.status_code == 201 else None
         print(f"  1. L1 uploads to own offering: HTTP {r_a.status_code}, id={a_id}")
@@ -377,7 +377,7 @@ async def main():
         # L2 uploads to L1-only offering
         r_u = await c.post(f"{API}/lecturer/courses/{L1_ONLY_OFF}/materials",
                            headers=h2,
-                           data={"title": "G3-Auth-L2", "type": "note", "visibility": "students_only"},
+                           data={"title": "G3-Auth-L2", "type": "main_material", "visibility": "students_only"},
                            files={"file": ("b.pdf", d2, "application/pdf")})
         print(f"  3. L2 tries to upload to L1-only offering: HTTP {r_u.status_code}, body={r_u.text[:150]}")
         ok("L2 cannot upload to L1-only offering" if r_u.status_code in (403,404) else "UNEXPECTED",
@@ -388,7 +388,7 @@ async def main():
             d3 = f.read()
         r_sh = await c.post(f"{API}/lecturer/courses/{SHARED_OFF}/materials",
                             headers=h1,
-                            data={"title": "G3-Shared", "type": "note", "visibility": "students_only"},
+                            data={"title": "G3-Shared", "type": "main_material", "visibility": "students_only"},
                             files={"file": ("c.pdf", d3, "application/pdf")})
         sh_id = r_sh.json().get("material", {}).get("id") if r_sh.status_code == 201 else None
         if sh_id:

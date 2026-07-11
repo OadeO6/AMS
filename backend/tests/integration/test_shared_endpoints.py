@@ -64,8 +64,8 @@ async def test_shared_material_download(async_client: AsyncClient, get_auth_head
     offering_id = setup_lecturer_data["offering"].id
 
     from app.models.material import Material
-    m1 = Material(offering_id=offering_id, uploaded_by=lecturer_user.id, title="Visible", type="document", file_url="1.pdf", visibility="students_only")
-    m2 = Material(offering_id=offering_id, uploaded_by=lecturer_user.id, title="AI", type="document", file_url="2.pdf", visibility="ai_only")
+    m1 = Material(offering_id=offering_id, uploaded_by=lecturer_user.id, title="Visible", type="extra_material", file_url="1.pdf", visibility="students_only")
+    m2 = Material(offering_id=offering_id, uploaded_by=lecturer_user.id, title="AI", type="extra_material", file_url="2.pdf", visibility="ai_only")
     db_session.add_all([m1, m2])
     await db_session.commit()
 

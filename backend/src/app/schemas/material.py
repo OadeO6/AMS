@@ -10,10 +10,8 @@ from pydantic import BaseModel, ConfigDict
 
 
 class MaterialType(StrEnum):
-    note = "note"
-    slide = "slide"
-    resource = "resource"
-    document = "document"
+    main_material = "main_material"
+    extra_material = "extra_material"
 
 
 class MaterialVisibility(StrEnum):

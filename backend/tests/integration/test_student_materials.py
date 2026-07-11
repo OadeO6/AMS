@@ -17,9 +17,9 @@ async def test_student_materials(async_client: AsyncClient, get_auth_headers, se
     lecturer_id = setup_lecturer_data["lecturer"].id
 
     # Add materials with different visibilities directly via DB
-    m1 = Material(offering_id=offering_id, uploaded_by=lecturer_id, title="Visible", type="document", file_url="1.pdf", visibility="students_only")
-    m2 = Material(offering_id=offering_id, uploaded_by=lecturer_id, title="Visible2", type="document", file_url="2.pdf", visibility="both")
-    m3 = Material(offering_id=offering_id, uploaded_by=lecturer_id, title="Hidden", type="document", file_url="3.pdf", visibility="ai_only")
+    m1 = Material(offering_id=offering_id, uploaded_by=lecturer_id, title="Visible", type="extra_material", file_url="1.pdf", visibility="students_only")
+    m2 = Material(offering_id=offering_id, uploaded_by=lecturer_id, title="Visible2", type="extra_material", file_url="2.pdf", visibility="both")
+    m3 = Material(offering_id=offering_id, uploaded_by=lecturer_id, title="Hidden", type="extra_material", file_url="3.pdf", visibility="ai_only")
     
     db_session.add_all([m1, m2, m3])
     await db_session.commit()

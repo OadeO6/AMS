@@ -23,7 +23,7 @@ async def test_lecturer_crud_materials(async_client: AsyncClient, get_auth_heade
     # 2. Create Material
     data = {
         "title": "Syllabus",
-        "type": "note",
+        "type": "main_material",
         "visibility": "students_only",
         "file_url": file_url
     }

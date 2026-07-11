@@ -476,11 +476,14 @@ class GeminiClientWrapper:
         display_name: str,
         store_name: str,
         call_type: str = "ingestion",
-        session_id: uuid.UUID | None = None
+        session_id: uuid.UUID | None = None,
+        custom_metadata: list[dict] | None = None
     ) -> str:
         """Uploads a file to Gemini and adds it to the specified store. Returns the Gemini document name."""
         import asyncio
         upload_config = {"display_name": display_name}
+        if custom_metadata:
+            upload_config["custom_metadata"] = custom_metadata
         operation = await self._execute_with_tracking(
             db, call_type, 1, session_id,
             self.client.aio.file_search_stores.upload_to_file_search_store,

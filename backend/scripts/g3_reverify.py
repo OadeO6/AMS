@@ -108,7 +108,7 @@ async def run():
             resp = await client.post(
                 f"/api/v1/lecturer/courses/{off1.id}/materials",
                 files={"file": ("g3_test.pdf", file_data, "application/pdf")},
-                data={"title": "G3 Test Material", "type": "note", "visibility": "both"},
+                data={"title": "G3 Test Material", "type": "main_material", "visibility": "both"},
             )
             resp.raise_for_status()
             material_id = uuid.UUID(resp.json()["material"]["id"])
@@ -264,7 +264,7 @@ async def run():
             resp_m2 = await client.post(
                 f"/api/v1/lecturer/courses/{off1.id}/materials",
                 files={"file": ("auth_test.pdf", b"dummy content", "application/pdf")},
-                data={"title": "Auth Test Material", "type": "note", "visibility": "students_only"},
+                data={"title": "Auth Test Material", "type": "main_material", "visibility": "students_only"},
             )
             m2_id = resp_m2.json()["material"]["id"]
             
@@ -284,7 +284,7 @@ async def run():
             resp_auth_up = await client.post(
                 f"/api/v1/lecturer/courses/{off1.id}/materials",
                 files={"file": ("auth_test2.pdf", b"dummy content", "application/pdf")},
-                data={"title": "Auth Test", "type": "note", "visibility": "students_only"},
+                data={"title": "Auth Test", "type": "main_material", "visibility": "students_only"},
             )
             print(f"  Auth Upload Status: {resp_auth_up.status_code}")
             if resp_auth_up.status_code in [403, 404]:

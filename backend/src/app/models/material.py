@@ -49,7 +49,7 @@ class Material(Base, TimestampMixin):
     type: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        doc="note | slide | resource",
+        doc="main_material | extra_material",
     )
     file_url: Mapped[str] = mapped_column(String(1000), nullable=False)
     visibility: Mapped[str] = mapped_column(

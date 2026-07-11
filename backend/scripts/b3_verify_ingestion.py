@@ -26,7 +26,7 @@ async def verify_ingestion_wiring():
             offering_id=o_session.id,
             uploaded_by=user.id,
             title="b3_ingestion_test.txt",
-            type="note",
+            type="main_material",
             file_url="s3://fake/url",
             visibility="ai_only" # needed to trigger ingestion
         )

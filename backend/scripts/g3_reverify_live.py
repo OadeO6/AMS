@@ -117,7 +117,7 @@ async def main():
 
         upload_payload = {
             "title": f"G3-LIVE-VERIFY-{int(time.time())}",
-            "type": "note",
+            "type": "main_material",
             "visibility": "both",
         }
         files = {"file": ("g3_live_test.pdf", file_data, "application/pdf")}
@@ -657,7 +657,7 @@ async def main():
         r_auth_upload = await client.post(
             f"{API_BASE}/lecturer/courses/{L1_ONLY_OFFERING_ID}/materials",
             headers=headers_l1,
-            data={"title": "G3-Auth-Test", "type": "note", "visibility": "students_only"},
+            data={"title": "G3-Auth-Test", "type": "main_material", "visibility": "students_only"},
             files={"file": ("auth_test.pdf", file_data, "application/pdf")},
         )
         auth_upload_body = r_auth_upload.json() if r_auth_upload.text else {}
@@ -685,7 +685,7 @@ async def main():
         r_auth_up = await client.post(
             f"{API_BASE}/lecturer/courses/{L1_ONLY_OFFERING_ID}/materials",
             headers=headers_l2,
-            data={"title": "G3-Auth-Test-L2", "type": "note", "visibility": "students_only"},
+            data={"title": "G3-Auth-Test-L2", "type": "main_material", "visibility": "students_only"},
             files={"file": ("auth_test2.pdf", file_data, "application/pdf")},
         )
         auth_up_body = r_auth_up.json() if r_auth_up.text else {}
@@ -702,7 +702,7 @@ async def main():
         r_shared_upload = await client.post(
             f"{API_BASE}/lecturer/courses/{SHARED_OFFERING_ID}/materials",
             headers=headers_l1,
-            data={"title": "G3-Shared-Auth-Test", "type": "note", "visibility": "students_only"},
+            data={"title": "G3-Shared-Auth-Test", "type": "main_material", "visibility": "students_only"},
             files={"file": ("shared_auth_test.pdf", file_data2, "application/pdf")},
         )
         shared_body = r_shared_upload.json() if r_shared_upload.text else {}

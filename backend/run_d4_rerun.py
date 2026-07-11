@@ -67,7 +67,7 @@ async def run_d4_tests():
                 offering_id=offering.id,
                 uploaded_by=user.id,
                 title=filename,
-                type="note",
+                type="main_material",
                 file_url=s3_key,
                 visibility="both"
             )

@@ -56,7 +56,7 @@ async def run():
             resp = await client.post(
                 f"/api/v1/lecturer/courses/{offering.id}/materials",
                 files={"file": ("d3_cleanup_test.pdf", file_data, "application/pdf")},
-                data={"title": "D3-CLEANUP Verify", "type": "note", "visibility": "ai_only"},
+                data={"title": "D3-CLEANUP Verify", "type": "main_material", "visibility": "ai_only"},
             )
             resp.raise_for_status()
             material_id = uuid.UUID(resp.json()["material"]["id"])
