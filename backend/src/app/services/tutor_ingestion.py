@@ -134,6 +134,10 @@ class TutorIngestionService:
                 status_record.last_indexed_at = datetime.now(timezone.utc)
                 status_record.error = None
                 
+                # Update material model as well so API responses reflect the status
+                material.indexed = True
+                material.indexed_at = status_record.last_indexed_at
+                
             finally:
                 if os.path.exists(tmp_path):
                     os.unlink(tmp_path)
@@ -146,5 +150,6 @@ class TutorIngestionService:
             # Handle failure
             status_record.status = "failed"
             status_record.error = str(e)
+            material.indexed = False
             # We commit the failure state so we know it failed
             await self.session.commit()
