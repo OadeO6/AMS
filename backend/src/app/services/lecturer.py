@@ -366,17 +366,71 @@ class LecturerService:
         await self.material_repo.delete(material)
 
     async def index_material(
-        self, lecturer: User, offering_id: uuid.UUID, material_id: uuid.UUID
+        self, lecturer: User, offering_id: uuid.UUID, material_id: uuid.UUID, arq: ArqRedis
     ) -> Material:
+        from app.models.tutor import MaterialIndexStatus
+        from sqlalchemy import select
+
         await self.get_assigned_offering(lecturer, offering_id)
         material = await self.material_repo.get_by_id(material_id)
         if not material or material.offering_id != offering_id:
             raise NotFoundError("Material not found")
         if material.visibility == "students_only":
             raise ValidationError("Cannot index a students-only material")
-        return await self.material_repo.update(
-            material, indexed=True, indexed_at=datetime.now(UTC)
+            
+        status_res = await self._session.execute(
+            select(MaterialIndexStatus).where(MaterialIndexStatus.material_id == material.id)
         )
+        status_record = status_res.scalar_one_or_none()
+        
+        if status_record:
+            if status_record.status in ("pending", "unindexing"):
+                raise ValidationError("Material is currently being processed by a background worker.")
+            status_record.status = "pending"
+            self._session.add(status_record)
+        else:
+            status_record = MaterialIndexStatus(
+                material_id=material.id,
+                offering_id=material.offering_id,
+                source_url=material.file_url,
+                status="pending"
+            )
+            self._session.add(status_record)
+            
+        await self._session.flush()
+        await arq.enqueue_job("ingest_material_task", material_id=str(material.id))
+        
+        return material
+
+    async def unindex_material(
+        self, lecturer: User, offering_id: uuid.UUID, material_id: uuid.UUID, arq: ArqRedis
+    ) -> Material:
+        from app.models.tutor import MaterialIndexStatus
+        from sqlalchemy import select
+
+        await self.get_assigned_offering(lecturer, offering_id)
+        material = await self.material_repo.get_by_id(material_id)
+        if not material or material.offering_id != offering_id:
+            raise NotFoundError("Material not found")
+            
+        status_res = await self._session.execute(
+            select(MaterialIndexStatus).where(MaterialIndexStatus.material_id == material.id)
+        )
+        status_record = status_res.scalar_one_or_none()
+        
+        if not status_record or not status_record.gemini_document_name:
+            raise ValidationError("Material is not indexed in Gemini.")
+            
+        if status_record.status in ("pending", "unindexing"):
+            raise ValidationError("Material is currently being processed by a background worker.")
+            
+        status_record.status = "unindexing"
+        self._session.add(status_record)
+        await self._session.flush()
+        
+        await arq.enqueue_job("unindex_material_task", material_id=str(material.id))
+        
+        return material
 
     # -----------------------------------------------------------------------
     # Class Sessions

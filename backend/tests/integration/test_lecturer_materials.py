@@ -53,7 +53,19 @@ async def test_lecturer_crud_materials(async_client: AsyncClient, get_auth_heade
     await async_client.patch(f"/api/v1/lecturer/courses/{offering_id}/materials/{mat_id}", json={"visibility": "ai_only"}, headers=headers)
     resp = await async_client.post(f"/api/v1/lecturer/courses/{offering_id}/materials/{mat_id}/index", headers=headers)
     assert resp.status_code == 200
-    assert "message" in resp.json()
+    assert "Indexing job queued" in resp.json()["message"]
+    
+    # Try indexing again immediately (should hit lock)
+    resp = await async_client.post(f"/api/v1/lecturer/courses/{offering_id}/materials/{mat_id}/index", headers=headers)
+    assert resp.status_code == 400
+    assert "currently being processed" in resp.json()["detail"]
+    
+    # Wait, actually we can't fully test unindex success here because it requires gemini_document_name to be set.
+    # The first index call just queues it, so gemini_document_name is null. 
+    # Calling unindex now will fail with "Material is not indexed in Gemini."
+    resp = await async_client.post(f"/api/v1/lecturer/courses/{offering_id}/materials/{mat_id}/unindex", headers=headers)
+    assert resp.status_code == 400
+    assert "Material is not indexed in Gemini" in resp.json()["detail"]
     
     # Delete Material
     resp = await async_client.delete(f"/api/v1/lecturer/courses/{offering_id}/materials/{mat_id}", headers=headers)

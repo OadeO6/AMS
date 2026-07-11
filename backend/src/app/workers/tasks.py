@@ -342,6 +342,29 @@ async def ingest_material_task(ctx: dict[str, Any], material_id: str) -> None:
         svc = TutorIngestionService(session, wrapper)
         await svc.ingest_material(mat_uuid)
 
+async def unindex_material_task(ctx: dict[str, Any], material_id: str) -> None:
+    """ARQ task: Un-index a Material from the AI Tutor."""
+    from app.services.tutor_ingestion import TutorIngestionService
+    from app.services.gemini_wrapper import GeminiClientWrapper
+    from app.services.gemini_rate_limiter import GeminiRateLimiter
+    from app.config import settings
+    import uuid
+
+    session_factory: async_sessionmaker[AsyncSession] = ctx["session_factory"]
+    mat_uuid = uuid.UUID(material_id)
+
+    rate_limiter = GeminiRateLimiter()
+    rate_limiter.start()
+    wrapper = GeminiClientWrapper(
+        api_key=settings.GEMINI_API_KEY,
+        model_id=settings.GEMINI_MODEL,
+        rate_limiter=rate_limiter
+    )
+
+    async with session_factory() as session:
+        svc = TutorIngestionService(session, wrapper)
+        await svc.unindex_material(mat_uuid)
+
 # ---------------------------------------------------------------------------
 # ARQ Worker Settings
 # ---------------------------------------------------------------------------
@@ -359,6 +382,7 @@ class WorkerSettings:
         deliver_notification,
         expand_topic_event,
         ingest_material_task,
+        unindex_material_task,
     ]
     redis_settings = RedisSettings.from_dsn(settings.REDIS_URL)
     on_startup = startup

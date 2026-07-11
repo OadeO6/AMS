@@ -153,3 +153,43 @@ class TutorIngestionService:
             material.indexed = False
             # We commit the failure state so we know it failed
             await self.session.commit()
+
+    async def unindex_material(self, material_id: uuid.UUID) -> None:
+        """Un-index a material from Gemini File Search Store."""
+        result = await self.session.execute(select(Material).where(Material.id == material_id))
+        material = result.scalar_one_or_none()
+        if not material:
+            return
+            
+        status_res = await self.session.execute(
+            select(MaterialIndexStatus).where(MaterialIndexStatus.material_id == material_id)
+        )
+        status_record = status_res.scalar_one_or_none()
+        
+        if not status_record:
+            return
+            
+        if status_record.gemini_document_name:
+            try:
+                await self.wrapper.delete_file(
+                    db=self.session,
+                    file_name=status_record.gemini_document_name,
+                    call_type="ingestion"
+                )
+            except Exception as e:
+                # If we fail to delete from Gemini, we'll still reset local state but log it
+                import structlog
+                structlog.get_logger().warning(
+                    "failed_to_delete_gemini_file", 
+                    material_id=str(material_id), 
+                    error=str(e)
+                )
+
+        # Delete the status record entirely or just reset it? 
+        # Better to delete it, so if it's re-indexed later it starts fresh.
+        await self.session.delete(status_record)
+        
+        material.indexed = False
+        material.indexed_at = None
+        
+        await self.session.commit()

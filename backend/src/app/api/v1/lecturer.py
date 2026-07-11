@@ -189,10 +189,24 @@ async def index_material(
     material_id: uuid.UUID,
     current_user: AuthorizedLecturer,
     session: DBSession,
+    arq: ArqRedis = Depends(get_arq_pool),
 ):
     svc = LecturerService(session)
-    mat = await svc.index_material(current_user, offering_id, material_id)
-    return MaterialIndexResponse(message="Indexed successfully", material=mat)
+    mat = await svc.index_material(current_user, offering_id, material_id, arq)
+    return MaterialIndexResponse(message="Indexing job queued", material=mat)
+
+
+@router.post("/courses/{offering_id}/materials/{material_id}/unindex", response_model=MaterialIndexResponse)
+async def unindex_material(
+    offering_id: uuid.UUID,
+    material_id: uuid.UUID,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+    arq: ArqRedis = Depends(get_arq_pool),
+):
+    svc = LecturerService(session)
+    mat = await svc.unindex_material(current_user, offering_id, material_id, arq)
+    return MaterialIndexResponse(message="Un-indexing job queued", material=mat)
 
 
 # ---------------------------------------------------------------------------

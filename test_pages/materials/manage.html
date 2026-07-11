@@ -319,9 +319,13 @@
                     <div class="mat-item">
                         <div class="mat-info">
                             <span class="mat-title">${esc(m.title)}</span>
-                            <span class="mat-meta">${m.type} · ${m.visibility} · ${m.id.substring(0,8)}…</span>
+                            <span class="mat-meta">${m.type} · ${m.visibility} · Indexed: ${m.indexed} · ${m.id.substring(0,8)}…</span>
                         </div>
                         <div class="mat-actions">
+                            ${role === 'lecturer' ? `
+                            <button class="btn btn-xs btn-ghost" onclick="doIndex('${m.id}')">Index</button>
+                            <button class="btn btn-xs btn-ghost" onclick="doUnindex('${m.id}')">Un-index</button>
+                            ` : ''}
                             <button class="btn btn-xs btn-ghost" onclick="copyId('${m.id}')">Copy ID</button>
                             <button class="btn btn-xs btn-ghost" onclick="selectMat('${m.id}')">Select</button>
                         </div>
@@ -432,6 +436,28 @@
                 showToast('Download URL retrieved', 'success');
             } catch (e) {
                 setOutput('dl-output', e.data || e.message, true);
+            }
+        }
+
+        async function doIndex(id) {
+            try {
+                showToast('Queueing index job...', 'info');
+                const res = await api.post(`/lecturer/courses/${selectedCourseId}/materials/${id}/index`);
+                showToast(res.message || 'Indexing job queued', 'success');
+                setTimeout(loadMaterials, 1000); // Reload after brief delay
+            } catch (e) {
+                showToast(e.data?.detail || e.message || 'Failed to queue index', 'error');
+            }
+        }
+
+        async function doUnindex(id) {
+            try {
+                showToast('Queueing un-index job...', 'info');
+                const res = await api.post(`/lecturer/courses/${selectedCourseId}/materials/${id}/unindex`);
+                showToast(res.message || 'Un-indexing job queued', 'success');
+                setTimeout(loadMaterials, 1000); // Reload after brief delay
+            } catch (e) {
+                showToast(e.data?.detail || e.message || 'Failed to queue un-index', 'error');
             }
         }
 

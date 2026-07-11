@@ -113,7 +113,7 @@ class MaterialIndexStatus(Base, TimestampMixin):
     )
     source_url: Mapped[str] = mapped_column(String(1000), nullable=False)
     status: Mapped[str] = mapped_column(
-        String(30), nullable=False, doc="pending | indexed | failed | stale_needs_reindex"
+        String(30), nullable=False, doc="pending | indexed | failed | stale_needs_reindex | unindexing"
     )
     gemini_document_name: Mapped[str | None] = mapped_column(String(500), nullable=True)
     last_indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
