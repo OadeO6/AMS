@@ -38,6 +38,7 @@ class TaskStatus(StrEnum):
 
 class GradingStatus(StrEnum):
     ungraded = "ungraded"
+    pending_ai_grade = "pending_ai_grade"
     ai_graded = "ai_graded"
     approved = "approved"
     manually_adjusted = "manually_adjusted"
@@ -483,6 +484,7 @@ class SubmissionListItem(BaseModel):
     is_late: bool
     total_score: float | None = None
     grading_status: GradingStatus
+    file_url: str | None = None
 
 
 class SubmissionListResponse(BaseModel):

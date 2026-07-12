@@ -758,12 +758,27 @@ class LecturerService:
         )
 
     async def toggle_ai_grading(
-        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, enabled: bool
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, enabled: bool,
+        arq: ArqRedis | None = None,
     ) -> Task:
         task = await self.get_task(lecturer, offering_id, task_id)
         if enabled and not task.marking_guide_id:
             raise ValidationError("Cannot enable AI grading without a marking guide")
-        return await self.task_repo.update(task, ai_grading=enabled)
+        updated_task = await self.task_repo.update(task, ai_grading=enabled)
+
+        # When enabling, enqueue all submissions that haven't been graded yet
+        if enabled and task.marking_guide_id and arq is not None:
+            from app.services.auto_grading import AutoGradingService
+            auto_svc = AutoGradingService(self._session)
+            count = await auto_svc.enqueue_ungraded_for_task(task_id, task.marking_guide_id, arq)
+            import structlog as _sl
+            _sl.get_logger().info(
+                "auto_grade.toggle_enabled.bulk_enqueued",
+                task_id=str(task_id),
+                enqueued_count=count,
+            )
+
+        return updated_task
 
     async def set_late_submission(
         self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, allow: bool
@@ -776,14 +791,18 @@ class LecturerService:
     # -----------------------------------------------------------------------
 
     async def create_marking_guide(
-        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, payload: MarkingGuideCreateRequest
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, payload: MarkingGuideCreateRequest,
+        arq: ArqRedis | None = None,
     ) -> MarkingGuide:
         """Persist a structured marking guide. Accepts only pre-built question JSON.
         
-        If replace=True and a guide already exists, the old guide is deleted first.
+        If replace=True and a guide already exists, the old guide's AI grades are
+        invalidated first, then the old guide is deleted.
         If replace=False (default) and a guide already exists, raises ValidationError.
         Validates that guide question numbers are a subset of existing task question numbers.
+        If ai_grading is already enabled on the task, enqueues all ungraded submissions.
         """
+        from app.services.auto_grading import AutoGradingService
         task = await self.get_task(lecturer, offering_id, task_id)
 
         if task.marking_guide_id:
@@ -791,6 +810,9 @@ class LecturerService:
                 raise ValidationError(
                     "Task already has a marking guide. Use replace=true to overwrite it."
                 )
+            # Invalidate AI grades for the old guide before deleting it
+            auto_svc = AutoGradingService(self._session)
+            await auto_svc.invalidate_ai_grades(task_id, task.marking_guide_id)
             # Delete the existing guide first, then reload task
             await self.delete_marking_guide(lecturer, offering_id, task_id)
             task = await self.get_task(lecturer, offering_id, task_id)
@@ -814,6 +836,20 @@ class LecturerService:
             parsed_json=guide_questions,
         )
         await self.task_repo.update(task, marking_guide_id=guide.id, marking_guide_outdated=False)
+
+        # If AI grading was already enabled, enqueue ungraded submissions
+        if task.ai_grading and arq is not None:
+            from app.services.auto_grading import AutoGradingService
+            auto_svc = AutoGradingService(self._session)
+            count = await auto_svc.enqueue_ungraded_for_task(task_id, guide.id, arq)
+            import structlog as _sl
+            _sl.get_logger().info(
+                "auto_grade.create_guide.bulk_enqueued",
+                task_id=str(task_id),
+                guide_id=str(guide.id),
+                enqueued_count=count,
+            )
+
         return guide
 
     async def generate_marking_guide(
@@ -852,17 +888,39 @@ class LecturerService:
         return guide
 
     async def update_marking_guide(
-        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, payload: MarkingGuideUpdateRequest
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, payload: MarkingGuideUpdateRequest,
+        arq: ArqRedis | None = None,
     ) -> MarkingGuide:
-        """Atomic full-replace of the marking guide questions list."""
-        guide = await self.get_marking_guide(lecturer, offering_id, task_id)
-        guide_questions = [q.model_dump() for q in payload.questions]
-        
-        # Reset outdated flag on the task since it is being manually updated
+        """Atomic full-replace of the marking guide questions list.
+
+        Existing AI grades are invalidated because the rubric changed.
+        If ai_grading is enabled, all submissions are re-enqueued.
+        """
         task = await self.get_task(lecturer, offering_id, task_id)
-        await self.task_repo.update(task, marking_guide_outdated=False)
+        guide = await self.get_marking_guide(lecturer, offering_id, task_id)
         
-        return await self.marking_guide_repo.update(guide, parsed_json=guide_questions)
+        # Invalidate stale AI grades tied to the current guide content
+        from app.services.auto_grading import AutoGradingService
+        auto_svc = AutoGradingService(self._session)
+        await auto_svc.invalidate_ai_grades(task_id, guide.id)
+
+        guide_questions = [q.model_dump() for q in payload.questions]
+        # Reset outdated flag on the task since it is being manually updated
+        await self.task_repo.update(task, marking_guide_outdated=False)
+        updated_guide = await self.marking_guide_repo.update(guide, parsed_json=guide_questions)
+
+        # Re-enqueue all submissions if AI grading is on
+        if task.ai_grading and arq is not None:
+            count = await auto_svc.enqueue_ungraded_for_task(task_id, guide.id, arq)
+            import structlog as _sl
+            _sl.get_logger().info(
+                "auto_grade.update_guide.bulk_enqueued",
+                task_id=str(task_id),
+                guide_id=str(guide.id),
+                enqueued_count=count,
+            )
+
+        return updated_guide
 
     async def delete_marking_guide(
         self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID
@@ -870,7 +928,12 @@ class LecturerService:
         task = await self.get_task(lecturer, offering_id, task_id)
         if not task.marking_guide_id:
             raise ValidationError("No marking guide exists to delete.")
-            
+
+        # Wipe all AI grades tied to this guide before removing it
+        from app.services.auto_grading import AutoGradingService
+        auto_svc = AutoGradingService(self._session)
+        await auto_svc.invalidate_ai_grades(task_id, task.marking_guide_id)
+
         guide = await self.marking_guide_repo.get_by_id(task.marking_guide_id)
         if guide:
             await self.marking_guide_repo.delete(guide)
@@ -982,6 +1045,7 @@ class LecturerService:
                 "is_late": submission.is_late,
                 "total_score": submission.total_score,
                 "grading_status": submission.grading_status,
+                "file_url": submission.file_url,
             })
         return {"submissions": items}
 
@@ -993,6 +1057,16 @@ class LecturerService:
         if not sub or sub.task_id != task_id:
             raise NotFoundError("Submission not found")
         return sub
+
+    async def get_submission_download_url(
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, submission_id: uuid.UUID
+    ) -> str:
+        sub = await self.get_submission(lecturer, offering_id, task_id, submission_id)
+        if not sub.file_url:
+            raise ValidationError("Submission has no attached document")
+            
+        from app.services.storage import storage_service
+        return await storage_service.get_download_url(sub.file_url)
 
     async def get_submission_detail(
         self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, submission_id: uuid.UUID
@@ -1115,6 +1189,27 @@ class LecturerService:
                 graded_at=datetime.now(UTC),
             )
             count += 1
+        return count
+
+    async def regrade_submissions(
+        self, lecturer: User, offering_id: uuid.UUID, task_id: uuid.UUID, submission_ids: list[uuid.UUID],
+        arq: ArqRedis,
+    ) -> int:
+        """Force a regrade of specific submissions using the current marking guide."""
+        task = await self.get_task(lecturer, offering_id, task_id)
+        if not task.ai_grading or not task.marking_guide_id:
+            from app.exceptions import ValidationError
+            raise ValidationError("Task does not have AI grading enabled with a valid marking guide.")
+            
+        from app.services.auto_grading import AutoGradingService
+        auto_svc = AutoGradingService(self._session)
+        count = 0
+        for sub_id in submission_ids:
+            sub = await self.submission_repo.get_by_id(sub_id)
+            if sub and sub.task_id == task_id:
+                await auto_svc.enqueue_for_grading(sub_id, arq)
+                count += 1
+                
         return count
 
     # -----------------------------------------------------------------------

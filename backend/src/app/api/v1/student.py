@@ -10,6 +10,8 @@ import uuid
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import JSONResponse
 
+from arq import ArqRedis
+from app.core.arq_pool import get_arq_pool
 from app.dependencies import AuthorizedStudent, DBSession
 from app.middleware.active_semester import require_active_semester
 from app.schemas.announcement import StudentAnnouncementListResponse, StudentAnnouncementItem
@@ -149,11 +151,14 @@ async def submit_task(
     payload: SubmitTaskRequest,
     current_user: AuthorizedStudent,
     session: DBSession,
+    arq: ArqRedis = Depends(get_arq_pool),
 ):
+    from app.core.arq_pool import get_arq_pool as _get_arq_pool  # noqa: F401 (already imported via Depends)
     svc = StudentService(session)
-    sub = await svc.submit_task(current_user, offering_id, task_id, payload.file_url)
+    sub = await svc.submit_task(current_user, offering_id, task_id, payload.file_url, arq=arq)
     from app.schemas.task import SubmissionResponse
     return SubmitTaskResponse(message="Task submitted", submission=SubmissionResponse.model_validate(sub))
+
 
 
 @router.get(

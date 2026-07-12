@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
+from arq import ArqRedis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -367,9 +368,18 @@ class StudentService:
         }
 
     async def submit_task(
-        self, student: User, offering_id: uuid.UUID, task_id: uuid.UUID, file_url: str
+        self,
+        student: User,
+        offering_id: uuid.UUID,
+        task_id: uuid.UUID,
+        file_url: str,
+        arq: ArqRedis | None = None,
     ) -> Submission:
-        """Submit a file for a task."""
+        """Submit a file for a task.
+
+        If AI grading is enabled on the task AND ``arq`` is supplied, the
+        submission is immediately queued for background auto-grading.
+        """
         await self._ensure_registered_and_approved(student, offering_id)
         task = await self.task_repo.get_by_id(task_id)
         if not task or task.offering_id != offering_id:
@@ -395,10 +405,10 @@ class StudentService:
         if existing.first():
             raise ValidationError("You have already submitted this task")
 
-        # Create submission
-        grading_status = "ai_graded" if task.ai_grading else "ungraded"
-        
-        # If AI grading is enabled, the actual scoring will be done by a background worker using task.marking_guide_id.
+        # If AI grading is active, use pending_ai_grade to signal the job hasn't run yet.
+        # The worker will update this to "ai_graded" once scoring completes.
+        grading_status = "pending_ai_grade" if (task.ai_grading and task.marking_guide_id) else "ungraded"
+
         sub = await self.submission_repo.create(
             task_id=task_id,
             student_id=student.id,
@@ -406,9 +416,30 @@ class StudentService:
             is_late=is_late,
             marking_guide_id=task.marking_guide_id,
             submitted_at=now_time,
-            grading_status=grading_status
+            grading_status=grading_status,
         )
-            
+
+        # Enqueue grading job if AI grading is enabled
+        if task.ai_grading and task.marking_guide_id and arq is not None:
+            from app.services.auto_grading import AutoGradingService
+            import structlog as _sl
+            _log = _sl.get_logger()
+            try:
+                auto_svc = AutoGradingService(self._session)
+                await arq.enqueue_job("grade_submission_task", submission_id=str(sub.id))
+                _log.info(
+                    "auto_grade.enqueued",
+                    submission_id=str(sub.id),
+                    task_id=str(task_id),
+                )
+            except Exception as exc:
+                # Non-fatal: the submission is saved; the lecturer can manually grade.
+                _log.exception(
+                    "auto_grade.enqueue_failed",
+                    submission_id=str(sub.id),
+                    error=str(exc),
+                )
+
         return sub
 
     # -----------------------------------------------------------------------

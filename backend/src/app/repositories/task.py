@@ -97,6 +97,30 @@ class SubmissionRepository(BaseRepository[Submission]):
         )
         return result.all()
 
+    async def list_pending_ai_grading(
+        self, task_id: uuid.UUID, marking_guide_id: uuid.UUID
+    ) -> Sequence[Submission]:
+        """Return submissions that have NOT yet been graded with the given marking guide.
+
+        A submission needs (re-)grading if:
+        - It has a file to grade (file_url is not null)
+        - Its grading_status is not yet finalised (not approved / manually_adjusted)
+        - It was NOT graded with the *current* marking guide
+          (either marking_guide_id differs, or status is ungraded/pending_ai_grade)
+        """
+        result = await self._session.scalars(
+            select(Submission).where(
+                Submission.task_id == task_id,
+                Submission.file_url.isnot(None),
+                Submission.grading_status.notin_(["approved", "manually_adjusted"]),
+                # Needs re-grading if it points to a different (old) guide or not yet graded
+                (Submission.marking_guide_id != marking_guide_id)
+                | Submission.marking_guide_id.is_(None)
+                | Submission.grading_status.in_(["ungraded", "pending_ai_grade"]),
+            )
+        )
+        return result.all()
+
 
 class MarkingGuideRepository(BaseRepository[MarkingGuide]):
     def __init__(self, session) -> None:
@@ -146,3 +170,34 @@ class SubQuestionGradeRepository(BaseRepository[SubQuestionGrade]):
             select(SubQuestionGrade).where(SubQuestionGrade.submission_id.in_(submission_ids))
         )
         return result.all()
+
+    async def delete_ai_grades_for_task(
+        self, task_id: uuid.UUID, marking_guide_id: uuid.UUID
+    ) -> int:
+        """Delete all AI-produced SubQuestionGrade rows for submissions graded by the
+        given marking guide. Returns the number of rows deleted.
+
+        Called when the marking guide content is replaced so that stale AI scores
+        do not linger.
+        """
+        from sqlalchemy import delete as sa_delete
+
+        # First, find the affected submission IDs
+        sub_ids_result = await self._session.scalars(
+            select(Submission.id).where(
+                Submission.task_id == task_id,
+                Submission.marking_guide_id == marking_guide_id,
+            )
+        )
+        sub_ids = list(sub_ids_result.all())
+        if not sub_ids:
+            return 0
+
+        result = await self._session.execute(
+            sa_delete(SubQuestionGrade).where(
+                SubQuestionGrade.submission_id.in_(sub_ids),
+                SubQuestionGrade.marking_guide_id == marking_guide_id,
+            )
+        )
+        await self._session.flush()
+        return result.rowcount

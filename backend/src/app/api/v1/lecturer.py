@@ -58,6 +58,8 @@ from app.schemas.task import (
     LateSubmissionToggleRequest,
     LateSubmissionToggleResponse,
     PublishedTaskInfo,
+    RegradeRequest,
+    RegradeResponse,
 )
 from app.schemas.course import (
     CourseOfferingResponse, CourseRegistrationStatusUpdate, LecturerCourseListResponse, LecturerCourseDetailResponse, CourseStudentListResponse
@@ -290,9 +292,10 @@ async def toggle_ai_grading(
     payload: AIGradingToggleRequest,
     current_user: AuthorizedLecturer,
     session: DBSession,
+    arq: ArqRedis = Depends(get_arq_pool),
 ):
     svc = LecturerService(session)
-    res = await svc.toggle_ai_grading(current_user, offering_id, task_id, payload.enabled)
+    res = await svc.toggle_ai_grading(current_user, offering_id, task_id, payload.enabled, arq=arq)
     return AIGradingToggleResponse(message="AI Grading toggled", ai_grading=res.ai_grading)
 
 
@@ -422,9 +425,10 @@ async def create_marking_guide(
     payload: MarkingGuideCreateRequest,
     current_user: AuthorizedLecturer,
     session: DBSession,
+    arq: ArqRedis = Depends(get_arq_pool),
 ):
     svc = LecturerService(session)
-    guide = await svc.create_marking_guide(current_user, offering_id, task_id, payload)
+    guide = await svc.create_marking_guide(current_user, offering_id, task_id, payload, arq=arq)
     guide_response = MarkingGuideResponse.model_validate({
         "id": guide.id,
         "task_id": guide.task_id,
@@ -502,9 +506,10 @@ async def update_marking_guide(
     payload: MarkingGuideUpdateRequest,
     current_user: AuthorizedLecturer,
     session: DBSession,
+    arq: ArqRedis = Depends(get_arq_pool),
 ):
     svc = LecturerService(session)
-    guide = await svc.update_marking_guide(current_user, offering_id, task_id, payload)
+    guide = await svc.update_marking_guide(current_user, offering_id, task_id, payload, arq=arq)
     return MarkingGuideResponse.model_validate({
         "id": guide.id,
         "task_id": guide.task_id,
@@ -564,6 +569,22 @@ async def get_submission(
     return await svc.get_submission_detail(current_user, offering_id, task_id, submission_id)
 
 
+@router.get(
+    "/courses/{offering_id}/tasks/{task_id}/submissions/{submission_id}/download",
+    status_code=status.HTTP_200_OK,
+)
+async def download_submission(
+    offering_id: uuid.UUID,
+    task_id: uuid.UUID,
+    submission_id: uuid.UUID,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+):
+    svc = LecturerService(session)
+    url = await svc.get_submission_download_url(current_user, offering_id, task_id, submission_id)
+    return JSONResponse(status_code=status.HTTP_200_OK, content={"url": url})
+
+
 @router.patch(
     "/courses/{offering_id}/tasks/{task_id}/submissions/{submission_id}/grade",
     response_model=GradeSubmissionResponse,
@@ -594,6 +615,23 @@ async def approve_ai_grades(
     svc = LecturerService(session)
     count = await svc.approve_ai_grades(current_user, offering_id, task_id, payload.submission_ids)
     return ApproveAIGradesResponse(message="AI Grades approved", approved=count)
+
+
+@router.post(
+    "/courses/{offering_id}/tasks/{task_id}/submissions/regrade", response_model=RegradeResponse
+)
+async def regrade_submissions(
+    offering_id: uuid.UUID,
+    task_id: uuid.UUID,
+    payload: RegradeRequest,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+    arq: ArqRedis = Depends(get_arq_pool),
+):
+    from app.core.arq_pool import get_arq_pool as _get_arq_pool  # noqa: F401
+    svc = LecturerService(session)
+    count = await svc.regrade_submissions(current_user, offering_id, task_id, payload.submission_ids, arq=arq)
+    return RegradeResponse(message=f"Queued {count} submissions for AI regrading", queued=count)
 
 
 # ---------------------------------------------------------------------------
