@@ -132,6 +132,10 @@ class Settings(BaseSettings):
     GEMINI_CIRCUIT_BREAKER_THRESHOLD: int = 5
     GEMINI_CIRCUIT_BREAKER_COOLDOWN_SECONDS: int = 60
 
+    # Auto-grading (background worker)
+    GEMINI_GRADING_PRIORITY: int = 1      # 1 = background (lower than interactive chat at 0)
+    GEMINI_GRADING_JOB_TIMEOUT: int = 600  # seconds; larger than default 300 for large file downloads
+
     # ------------------------------------------------------------------
     # Notification Subsystem
     # ------------------------------------------------------------------

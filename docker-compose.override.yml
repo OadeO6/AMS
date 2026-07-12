@@ -1,0 +1,49 @@
+# docker-compose.override.yml
+# Automatically applied by Docker Compose in local dev.
+# Overrides the production Dockerfile with a live-reload setup.
+# Do NOT commit this file if your team members have different local paths.
+
+services:
+  # Use the existing built image + volume mounts so we don't need to rebuild
+  migrate:
+    image: ams-api:with-psql
+    entrypoint: ["/bin/bash", "-c"]
+    command: "./scripts/wait_for_postgres.sh && alembic upgrade head"
+    env_file:
+      - ./backend/.env
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://ams_user:ams_pass@postgres:5432/ams_db
+    volumes:
+      - ./backend/scripts:/home/appuser/app/scripts
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    # Override the entrypoint to use uvicorn with --reload
+    entrypoint: []
+    command: >
+      uvicorn app.main:app
+      --host 0.0.0.0
+      --port 8000
+      --reload
+      --reload-dir /home/appuser/app/src
+    # Mount local source code into the container so changes are reflected instantly
+    volumes:
+      - ./backend/src:/home/appuser/app/src
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: builder
+    command: pnpm dev --host 0.0.0.0 --port 3000
+    ports:
+      - "${FRONTEND_DEV_PORT:-3000}:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+
+  worker:
+    volumes:
+      - ./backend/src:/home/appuser/app/src

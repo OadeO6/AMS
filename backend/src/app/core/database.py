@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 # are transparently replaced (important for long-lived deployments).
 engine = create_async_engine(
     settings.DATABASE_URL,
-    echo=settings.DEBUG,  # logs SQL in local/debug mode only
+    echo=False,  # disabled to reduce log noise
     pool_pre_ping=True,
     pool_size=10,  # persistent connections kept in pool
     max_overflow=20,  # extra connections allowed under burst load

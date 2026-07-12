@@ -107,6 +107,9 @@ def setup_logging() -> None:
     logging.getLogger("uvicorn.access").addFilter(
         HealthPathFilter()
     )
+    
+    # Suppress opentelemetry exporter connection errors (usually noisy in dev without Jaeger)
+    logging.getLogger("opentelemetry.exporter.otlp.proto.http.trace_exporter").setLevel(logging.CRITICAL)
 
 
 # ---------------------------------------------------------------------------
@@ -141,7 +144,7 @@ async def logging_middleware(request: Request, call_next: Callable[..., Any]) ->
         duration_ms = (time.perf_counter() - start_time) * 1000
 
         # Don't log health probes at INFO level to avoid noise, use DEBUG instead
-        is_health = request.url.path in ("/healthz", "/readyz", "/metrics")
+        is_health = any(p in request.url.path for p in ("/healthz", "/readyz", "/metrics"))
         log_level_func = logger.debug if is_health else logger.info
 
         log_level_func(
