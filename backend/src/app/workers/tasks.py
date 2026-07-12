@@ -371,6 +371,214 @@ async def unindex_material_task(ctx: dict[str, Any], material_id: str) -> None:
     finally:
         await rate_limiter.stop()
 
+
+# ---------------------------------------------------------------------------
+# Auto-grading task
+# ---------------------------------------------------------------------------
+
+
+async def grade_submission_task(ctx: dict[str, Any], *, submission_id: str) -> None:
+    """ARQ task: auto-grade a single student submission via Gemini.
+
+    Flow
+    ----
+    1. Load Submission → Task → MarkingGuide
+    2. Snapshot the current marking guide ID (version-check anchor)
+    3. Download + parse the student's submitted file
+    4. Build the grading prompt from the marking guide's parsed_json,
+       injecting the real Question UUIDs so Gemini can reference them
+    5. Call Gemini (GradingResult schema — one score per sub-question)
+    6. Version-check: abort writes if the guide was replaced mid-flight
+    7. Upsert SubQuestionGrade rows; update Submission totals + status
+    """
+    import uuid
+    import json
+    from sqlalchemy import select as sa_select
+
+    from app.config import settings
+    from app.models.task import MarkingGuide, Question, Submission, SubQuestionGrade
+    from app.repositories.task import SubmissionRepository, SubQuestionGradeRepository, QuestionRepository
+    from app.services.gemini_wrapper import GeminiClientWrapper
+    from app.services.gemini_rate_limiter import GeminiRateLimiter
+    from app.services.task_ai import AutoGradingTaskAIService
+    from datetime import datetime, timezone as _tz
+
+    session_factory: async_sessionmaker[AsyncSession] = ctx["session_factory"]
+    sub_uuid = uuid.UUID(submission_id)
+
+    rate_limiter = GeminiRateLimiter()
+    rate_limiter.start()
+    wrapper = GeminiClientWrapper(
+        api_key=settings.GEMINI_API_KEY,
+        model_id=settings.GEMINI_MODEL,
+        rate_limiter=rate_limiter,
+    )
+
+    try:
+        async with session_factory() as session:
+            # ----------------------------------------------------------------
+            # 1. Load Submission
+            # ----------------------------------------------------------------
+            sub_repo = SubmissionRepository(session)
+            sub = await sub_repo.get_by_id(sub_uuid)
+            if sub is None:
+                log.error("auto_grade.started.submission_not_found", submission_id=submission_id)
+                return
+
+            task_id = sub.task_id
+
+            # Load Task to get current marking guide pointer
+            from app.models.task import Task
+            task = await session.get(Task, task_id)
+            if task is None:
+                log.error("auto_grade.started.task_not_found",
+                          submission_id=submission_id, task_id=str(task_id))
+                return
+
+            if not task.marking_guide_id:
+                log.warning("auto_grade.started.no_marking_guide",
+                            submission_id=submission_id, task_id=str(task_id))
+                return
+
+            # ----------------------------------------------------------------
+            # 2. Snapshot guide ID — used later for version-check
+            # ----------------------------------------------------------------
+            current_guide_id: uuid.UUID = task.marking_guide_id
+
+            guide = await session.get(MarkingGuide, current_guide_id)
+            if guide is None or not guide.parsed_json:
+                log.error("auto_grade.started.guide_not_found_or_empty",
+                          submission_id=submission_id, guide_id=str(current_guide_id))
+                return
+
+            log.info(
+                "auto_grade.started",
+                submission_id=submission_id,
+                task_id=str(task_id),
+                marking_guide_id=str(current_guide_id),
+                file_url=sub.file_url,
+            )
+
+            # ----------------------------------------------------------------
+            # 3. Build sub-question UUID → max_score map by joining DB questions
+            #    with the marking guide's parsed_json by positional number match.
+            #
+            #    Marking guide rows have "number" (main) and sub-questions with
+            #    "number" fields. We match these against the DB question ordering
+            #    to resolve real Question UUIDs.
+            # ----------------------------------------------------------------
+            q_repo = QuestionRepository(session)
+            all_questions = await q_repo.list_by_task(task_id)
+            main_qs = [q for q in all_questions if q.parent_question_id is None]
+            sub_qs = [q for q in all_questions if q.parent_question_id is not None]
+
+            # Build nested lookup: main_q_number → {sub_q_number → Question}
+            sub_q_lookup: dict[int, dict[int, Question]] = {}
+            for i, mq in enumerate(main_qs, start=1):
+                children = [sq for sq in sub_qs if sq.parent_question_id == mq.id]
+                sub_q_lookup[i] = {j: sq for j, sq in enumerate(children, start=1)}
+
+            # Inject _question_id into the guide JSON and build sub_question_map
+            sub_question_map: dict[uuid.UUID, float] = {}
+            enriched_guide = json.loads(json.dumps(guide.parsed_json))  # deep copy
+            for q_entry in enriched_guide:
+                q_num = q_entry.get("number")
+                for sq_num_idx, sq_entry in enumerate(q_entry.get("sub_questions", []), start=1):
+                    sq_num = sq_entry.get("number", sq_num_idx)
+                    db_sq = sub_q_lookup.get(q_num, {}).get(sq_num)
+                    if db_sq:
+                        sq_entry["_question_id"] = str(db_sq.id)
+                        sub_question_map[db_sq.id] = float(db_sq.score)
+
+            if not sub_question_map:
+                log.error("auto_grade.started.no_sub_questions_resolved",
+                          submission_id=submission_id, task_id=str(task_id))
+                return
+
+            log.info(
+                "auto_grade.file_download_ok",
+                submission_id=submission_id,
+                file_url=sub.file_url,
+            )
+
+            # ----------------------------------------------------------------
+            # 4. Call Gemini (document parsing + grading)
+            # ----------------------------------------------------------------
+            ai_svc = AutoGradingTaskAIService(db=session, wrapper=wrapper)
+            grade_results = await ai_svc.grade_submission(
+                student_file_url=sub.file_url,
+                marking_guide_json=enriched_guide,
+                sub_question_map=sub_question_map,
+            )
+
+            # ----------------------------------------------------------------
+            # 5. Version-check: abort if the guide was replaced mid-flight
+            # ----------------------------------------------------------------
+            await session.refresh(task)
+            if task.marking_guide_id != current_guide_id:
+                log.warning(
+                    "auto_grade.aborted.guide_changed_mid_flight",
+                    submission_id=submission_id,
+                    expected_guide=str(current_guide_id),
+                    current_guide=str(task.marking_guide_id),
+                )
+                return
+
+            # ----------------------------------------------------------------
+            # 6. Upsert SubQuestionGrade rows
+            # ----------------------------------------------------------------
+            grade_repo = SubQuestionGradeRepository(session)
+            for gr in grade_results:
+                existing = await grade_repo.get_by_submission_and_question(
+                    sub_uuid, gr.question_id
+                )
+                if existing:
+                    await grade_repo.update(
+                        existing,
+                        ai_score=gr.score,
+                        marking_guide_id=current_guide_id,
+                        feedback=gr.review_note,
+                    )
+                else:
+                    await grade_repo.create(
+                        submission_id=sub_uuid,
+                        question_id=gr.question_id,
+                        marking_guide_id=current_guide_id,
+                        ai_score=gr.score,
+                        feedback=gr.review_note,
+                    )
+
+            # ----------------------------------------------------------------
+            # 7. Update Submission totals + status
+            # ----------------------------------------------------------------
+            total_score = sum(gr.score for gr in grade_results)
+            await sub_repo.update(
+                sub,
+                grading_status="ai_graded",
+                total_score=total_score,
+                graded_at=datetime.now(_tz.utc),
+                marking_guide_id=current_guide_id,
+            )
+            
+            await session.commit()
+
+            log.info(
+                "auto_grade.grade_saved",
+                submission_id=submission_id,
+                total_score=total_score,
+                question_count=len(grade_results),
+            )
+
+    except Exception as exc:
+        log.exception(
+            "auto_grade.failed",
+            submission_id=submission_id,
+            error=str(exc),
+        )
+        raise  # re-raise so ARQ can retry
+    finally:
+        rate_limiter.stop()
+
 # ---------------------------------------------------------------------------
 # ARQ Worker Settings
 # ---------------------------------------------------------------------------
@@ -389,13 +597,14 @@ class WorkerSettings:
         expand_topic_event,
         ingest_material_task,
         unindex_material_task,
+        grade_submission_task,
     ]
     redis_settings = RedisSettings.from_dsn(settings.REDIS_URL)
     on_startup = startup
     on_shutdown = shutdown
 
     max_jobs: int = 20
-    job_timeout: int = 300       # 5 minutes per job
+    job_timeout: int = settings.GEMINI_GRADING_JOB_TIMEOUT  # 600s to accommodate large file downloads
     retry_jobs: bool = True
     max_tries: int = 3           # 3 total attempts before marking failed
     keep_result: int = 3600      # keep job results in Redis for 1 hour

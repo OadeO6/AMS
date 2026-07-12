@@ -1,4 +1,4 @@
-"""AI utilities for task question generation and marking guide parsing.
+"""AI utilities for task question generation, marking guide parsing, and auto-grading.
 
 Backed by Gemini via the GeminiClientWrapper. Returns structured JSON
 conforming strictly to the task.py Pydantic schemas.
@@ -6,17 +6,20 @@ conforming strictly to the task.py Pydantic schemas.
 
 from __future__ import annotations
 
+import json
 import structlog
 from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.task import QuestionBase, MarkingGuideQuestion, SubQuestionBase, MarkingGuideSubQuestion, MarkingGuideParseResult
 from typing import Literal
-from pydantic import Field, BaseModel
+from pydantic import Field, BaseModel, field_validator, model_validator
+import uuid as _uuid_module
 from app.services.gemini_wrapper import GeminiClientWrapper
 from app.services.storage import storage_service
 
 logger = structlog.get_logger()
+
 
 QUESTION_GENERATION_SYSTEM_PROMPT = """
 You are an academic assessment parsing assistant. Your task is to detect the questions in the provided material and perfectly extract and format them into the specified JSON schema.
@@ -223,3 +226,181 @@ class TaskAIService:
             logger.info("Deleted source extraction file from storage", file_url=file_url)
         except Exception as e:
             logger.warning("Failed to delete source extraction file", file_url=file_url, error=str(e))
+
+
+# ---------------------------------------------------------------------------
+# Auto-grading prompt, schema, and method
+# ---------------------------------------------------------------------------
+
+AUTO_GRADING_SYSTEM_PROMPT = """
+You are a strict academic marker. You will be given:
+1. A student's submitted work (as text or document content).
+2. A structured marking guide with each sub-question's text, sample answer, marking notes, and maximum score.
+
+Your task:
+- Read the student's answer for EACH sub-question carefully.
+- Assign a score between 0 and the maximum score (inclusive).
+- Scores must be real numbers (floats), not strings.
+- You MAY include a very brief review_note (1-2 sentences max) ONLY if there is something specific worth noting (e.g. partial credit reasoning, something missing). Leave it null otherwise.
+- Be consistent and objective. Base scores ONLY on what is written in the student's submission.
+- Do NOT penalise for formatting style. Penalise for incorrect or missing content.
+- You MUST return a score for EVERY sub-question in the marking guide — no omissions.
+- IMPORTANT: If the student did not answer a specific question from the marking guide, assign a score of 0.
+- IMPORTANT: If the student answered extra questions that are NOT in the marking guide, completely IGNORE them. Do NOT return scores for extra questions.
+- Match the student's answers to the marking guide strictly based on the question number and content.
+- Return ONLY the structured JSON response, no prose before or after.
+"""
+
+
+class SubGradeResult(BaseModel):
+    """Score assigned by the AI for a single sub-question."""
+    question_id: _uuid_module.UUID = Field(
+        description="The UUID of the sub-question being scored (must exactly match one of the provided sub-question IDs)."
+    )
+    score: float = Field(
+        ge=0,
+        description="Score awarded. Must be between 0 and the max_score for this sub-question.",
+    )
+    review_note: str | None = Field(
+        default=None,
+        description="Optional, very brief note (1-2 sentences). Null if not needed.",
+    )
+
+
+class GradingResult(BaseModel):
+    """Top-level grading response returned by Gemini."""
+    grades: list[SubGradeResult] = Field(
+        description="One grade entry per sub-question in the marking guide."
+    )
+
+
+def _build_grading_prompt(
+    marking_guide_json: list[dict],
+    sub_question_ids: list[_uuid_module.UUID],
+) -> str:
+    """Build the per-call prompt that describes the marking guide to Gemini."""
+    lines = ["MARKING GUIDE\n============="]
+    for q in marking_guide_json:
+        q_num = q.get("number", "?")
+        lines.append(f"\nQuestion {q_num}: {q.get('text', '')}")
+        for sq in q.get("sub_questions", []):
+            sq_num = sq.get("number", "?")
+            lines.append(f"  Sub-question {q_num}.{sq_num}: {sq.get('text', '')}")
+            lines.append(f"    Max score : {sq.get('score', 0)}")
+            if sq.get("sample_answer"):
+                lines.append(f"    Sample answer: {sq['sample_answer']}")
+            if sq.get("marking_note"):
+                lines.append(f"    Marking note : {sq['marking_note']}")
+            # Inject the UUID so the model can return it
+            sq_id = sq.get("_question_id")
+            if sq_id:
+                lines.append(f"    question_id  : {sq_id}  ← use this exact UUID in your response")
+
+    lines.append(
+        "\nIMPORTANT: You must return a 'grades' list with exactly "
+        f"{len(sub_question_ids)} entries — one per sub-question above, "
+        "each containing 'question_id' (the UUID shown above), 'score', and optionally 'review_note'."
+    )
+    lines.append("\nNow grade the student submission below.")
+    return "\n".join(lines)
+
+
+class AutoGradingTaskAIService(TaskAIService):
+    """Extension of TaskAIService with the auto-grading capability.
+
+    Keeps the existing question generation / marking guide parsing intact
+    and adds grade_submission().
+    """
+
+    async def grade_submission(
+        self,
+        *,
+        student_file_url: str | None,
+        marking_guide_json: list[dict],
+        sub_question_map: dict[_uuid_module.UUID, float],
+    ) -> list[SubGradeResult]:
+        """Call Gemini to grade a student submission against a marking guide.
+
+        Parameters
+        ----------
+        student_file_url:
+            GCS/S3 URL to the student's submitted file.
+        marking_guide_json:
+            The ``parsed_json`` list from the MarkingGuide model.
+            Each sub-question dict MAY carry a ``_question_id`` key
+            (injected by the caller) so Gemini knows which UUID to return.
+        sub_question_map:
+            Mapping of sub-question UUID → max_score.  Used to validate
+            that returned scores are in range and that no IDs are invented.
+
+        Returns
+        -------
+        list[SubGradeResult]
+            One entry per sub-question. Scores are clamped / validated.
+
+        Raises
+        ------
+        ValueError
+            If Gemini returns question IDs that don't exist on this task.
+        """
+        valid_ids = set(sub_question_map.keys())
+
+        # Build the grading-specific portion of the prompt
+        grading_prompt = _build_grading_prompt(
+            marking_guide_json, list(valid_ids)
+        )
+
+        # Prepare student document (reuse existing MarkItDown / Gemini upload logic)
+        contents, gemini_file = await self._prepare_contents(
+            source_text=None,
+            file_url=student_file_url,
+            base_prompt=grading_prompt,
+        )
+
+        try:
+            result: GradingResult = await self._wrapper.generate_content_json(
+                db=self._db,
+                prompt=contents,
+                response_schema=GradingResult,
+                system_instruction=AUTO_GRADING_SYSTEM_PROMPT,
+                call_type="task_auto_grading",
+            )
+        finally:
+            await self._cleanup_file(gemini_file)
+
+        # Validate: every returned ID must be known
+        returned_ids = {g.question_id for g in result.grades}
+        unknown = returned_ids - valid_ids
+        if unknown:
+            raise ValueError(
+                f"Gemini returned unknown sub-question IDs: {unknown}. "
+                "Aborting grade write to prevent data corruption."
+            )
+
+        # Clamp scores to [0, max_score]
+        validated: list[SubGradeResult] = []
+        for grade in result.grades:
+            max_score = sub_question_map.get(grade.question_id, 0.0)
+            clamped = max(0.0, min(float(grade.score), float(max_score)))
+            validated.append(SubGradeResult(
+                question_id=grade.question_id,
+                score=clamped,
+                review_note=grade.review_note,
+            ))
+
+        # Fill in any missing sub-questions with a score of 0
+        missing_ids = valid_ids - returned_ids
+        for missing_id in missing_ids:
+            validated.append(SubGradeResult(
+                question_id=missing_id,
+                score=0.0,
+                review_note="No answer provided.",
+            ))
+
+        logger.info(
+            "auto_grade.gemini_call_ok",
+            grade_count=len(validated),
+            missing_filled=len(missing_ids),
+        )
+        return validated
+
