@@ -584,7 +584,6 @@ async def download_submission(
     url = await svc.get_submission_download_url(current_user, offering_id, task_id, submission_id)
     return JSONResponse(status_code=status.HTTP_200_OK, content={"url": url})
 
-
 @router.patch(
     "/courses/{offering_id}/tasks/{task_id}/submissions/{submission_id}/grade",
     response_model=GradeSubmissionResponse,
@@ -654,9 +653,9 @@ async def create_session(
     svc = LecturerService(session)
     sess = await svc.create_session(current_user, offering_id, payload)
     from app.schemas.session import SessionBasicResponse
-    
+
     return SessionCreateResponse(
-        message="Session created", 
+        message="Session created",
         session=SessionBasicResponse.model_validate(sess)
     )
 

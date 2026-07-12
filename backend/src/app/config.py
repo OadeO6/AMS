@@ -70,7 +70,9 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------
     # OpenTelemetry
     # ------------------------------------------------------------------
+    OTEL_SDK_DISABLED: bool = False
     OTEL_EXPORTER_OTLP_ENDPOINT: str = "http://localhost:4318"
+    OTEL_EXPORTER_OTLP_HEADERS: str = ""
     OTEL_SERVICE_NAME: str = "ams-api"
 
     # ------------------------------------------------------------------

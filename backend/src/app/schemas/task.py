@@ -458,6 +458,7 @@ class SubmissionResponse(BaseModel):
     marking_guide_id: uuid.UUID | None
     total_score: float | None
     graded_at: datetime | None
+    answers: list[AnswerResponse] = Field(default_factory=list)
 
 
 class SubmissionDetailResponse(BaseModel):

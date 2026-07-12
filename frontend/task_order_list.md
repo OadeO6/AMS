@@ -1,0 +1,38 @@
+# Maven Frontend - Task Order List
+
+- `[ ]` **Phase 1: Project Setup & Theming**
+  - `[ ]` Install Tailwind CSS, Radix UI, Framer Motion, and Phosphor Icons.
+  - `[ ]` Configure Tailwind theme (Colors: White, LASU Blue).
+  - `[ ]` Setup Next.js root layout with base styles and fonts.
+- `[ ]` **Phase 2: Core UI Components**
+  - `[ ]` Build reusable Radix UI components (Buttons, Inputs, Dialogs, Dropdowns, Tabs, Tables).
+  - `[ ]` Create layout shells (Sidebar, Navbar, Authenticated Layout wrappers).
+- `[ ]` **Phase 3: Authentication & Onboarding**
+  - `[ ]` Build Login and Registration pages.
+  - `[ ]` Build Forgot/Reset Password pages.
+  - `[ ]` Implement auth state management (JWT handling, Axios/Fetch interceptors).
+- `[ ]` **Phase 4: Admin Portal**
+  - `[ ]` Academic Calendar Management (Sessions & Semesters).
+  - `[ ]` Faculty & Department Management.
+  - `[ ]` User Management & Lecturer Authorization.
+- `[ ]` **Phase 5: HOD Portal**
+  - `[ ]` Course Definitions and Offerings.
+  - `[ ]` Assigning Lecturers to Offerings.
+  - `[ ]` Managing Departmental Users.
+- `[ ]` **Phase 6: Lecturer Portal**
+  - `[ ]` Course Management & Student Approvals.
+  - `[ ]` Materials & AI Indexing configuration.
+  - `[ ]` Task Creation, Question Builder, and Grading.
+  - `[ ]` Session Scheduling & Attendance.
+  - `[ ]` Gradebook & Analytics.
+- `[ ]` **Phase 7: Student Portal**
+  - `[ ]` Course Browsing & Registration.
+  - `[ ]` Task Submissions & Grades viewing.
+  - `[ ]` Accessing Materials & Announcements.
+  - `[ ]` AI Tutor Chat Interface.
+  - `[ ]` Student Analytics.
+- `[ ]` **Phase 8: Shared Features & Polish**
+  - `[ ]` Notifications System.
+  - `[ ]` Settings & Profile Management.
+  - `[ ]` Framer Motion micro-animations.
+  - `[ ]` Final E2E testing and responsive design tweaks.

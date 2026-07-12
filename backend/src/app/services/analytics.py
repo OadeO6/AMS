@@ -75,10 +75,41 @@ class AnalyticsService:
         )
         enrolled = enrolled_query.scalar() or 0
         
+        # Calculate overall attendance
+        total_sessions_query = await self.session.execute(
+            select(func.count(ClassSession.id))
+            .join(CourseRegistration, CourseRegistration.offering_id == ClassSession.offering_id)
+            .where(
+                CourseRegistration.student_id == student_id,
+                CourseRegistration.status == "approved"
+            )
+        )
+        total_sessions = total_sessions_query.scalar() or 0
+
+        attended_query = await self.session.execute(
+            select(func.count(Attendance.id)).where(
+                Attendance.student_id == student_id,
+                Attendance.status == "present"
+            )
+        )
+        attended_sessions = attended_query.scalar() or 0
+        
+        overall_attendance_percentage = (attended_sessions / total_sessions * 100) if total_sessions > 0 else 0.0
+
+        # Calculate overall score
+        submissions_query = await self.session.execute(
+            select(Submission.total_score).where(
+                Submission.student_id == student_id,
+                Submission.total_score.isnot(None)
+            )
+        )
+        scores = submissions_query.scalars().all()
+        overall_average_score = sum(scores) / len(scores) if scores else 0.0
+
         return StudentGlobalAnalytics(
             courses_enrolled=enrolled,
-            overall_attendance_percentage=85.0,  # Stub values for global scope simplicity
-            overall_average_score=75.5
+            overall_attendance_percentage=overall_attendance_percentage,
+            overall_average_score=overall_average_score
         )
 
     async def get_lecturer_course_metrics(self, offering_id: uuid.UUID) -> LecturerCourseAnalytics:
