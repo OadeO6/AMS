@@ -772,14 +772,19 @@
                 
                 let html = '';
                 res.submissions.forEach(s => {
-                    let stBadge = s.grading_status === 'approved' || s.grading_status === 'manually_adjusted' ? 'accent' : (s.grading_status === 'ai_graded' ? 'blue' : 'student');
+                    let stBadge = s.grading_status === 'approved' || s.grading_status === 'manually_adjusted' ? 'accent' : 
+                                  (s.grading_status === 'ai_graded' ? 'blue' : 
+                                  (s.grading_status === 'pending_ai_grade' ? 'admin' : 'student'));
                     html += `<tr>
                         <td><input type="checkbox" class="sub-cb" value="${s.id}"></td>
                         <td>${s.student_name} <div style="font-size:0.65rem; color:var(--text-dim)">${s.id}</div></td>
                         <td>${new Date(s.submitted_at).toLocaleString()} ${s.is_late ? '<span class="badge admin">LATE</span>' : ''}</td>
                         <td><span class="badge ${stBadge}">${s.grading_status}</span></td>
                         <td>${s.total_score !== null ? s.total_score : '-'}</td>
-                        <td><button class="btn btn-xs" onclick="openGradingPanel('${s.id}', '${s.student_name.replace(/'/g,"")}')">Grade</button></td>
+                        <td>
+                            <button class="btn btn-xs" onclick="openGradingPanel('${s.id}', '${s.student_name.replace(/'/g,"")}')">Grade</button>
+                            ${s.file_url ? `<button class="btn btn-xs btn-ghost" style="margin-left:4px" onclick="downloadSubmission('${s.id}')" title="View Document">📄</button>` : ''}
+                        </td>
                     </tr>`;
                 });
                 tbody.innerHTML = html;
@@ -790,6 +795,15 @@
 
         function toggleAllSubs(checked) {
             document.querySelectorAll('.sub-cb').forEach(cb => cb.checked = checked);
+        }
+
+        async function downloadSubmission(subId) {
+            try {
+                const res = await api.get(`/lecturer/courses/${currentCourseId}/tasks/${currentTask.id}/submissions/${subId}/download`);
+                window.open(res.url, '_blank');
+            } catch(e) {
+                alert("Failed to get document: " + (e.data || e.message));
+            }
         }
 
         function getSelectedSubs() {

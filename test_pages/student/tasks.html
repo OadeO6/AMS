@@ -255,6 +255,7 @@
             let badge = 'student';
             if (sub.grading_status === 'approved' || sub.grading_status === 'manually_adjusted') badge = 'accent';
             else if (sub.grading_status === 'ai_graded') badge = 'blue';
+            else if (sub.grading_status === 'pending_ai_grade') badge = 'admin';
 
             let html = `
                 <div style="display:flex; justify-content:space-between; margin-bottom:12px;">
