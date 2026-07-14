@@ -526,7 +526,7 @@ class LecturerService:
         payload: AttendanceMarkRequest,
     ) -> Sequence[Attendance]:
         await self.get_assigned_offering(lecturer, offering_id)
-        await self.get_owned_session(lecturer, session_id)
+        sess = await self.get_owned_session(lecturer, session_id)
         results = []
         for record in payload.records:
             att = await self.attendance_repo.upsert_attendance(
@@ -536,6 +536,10 @@ class LecturerService:
                 marked_by=lecturer.id,
             )
             results.append(att)
+            
+        if sess.status == "upcoming":
+            await self.session_repo.update(sess, status="completed")
+            
         return results
 
     # -----------------------------------------------------------------------

@@ -15,6 +15,10 @@ export default function LecturerTaskDetailPage({ params }: { params: Promise<{ c
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   
+  // Bulk Approve State
+  const [selectedSubmissions, setSelectedSubmissions] = useState<string[]>([]);
+  const [approving, setApproving] = useState(false);
+
   // Tab State
   const [activeTab, setActiveTab] = useState<"overview" | "submissions">("overview");
 
@@ -189,6 +193,40 @@ export default function LecturerTaskDetailPage({ params }: { params: Promise<{ c
       alert("Failed to upload marking guide.");
     } finally {
       setUploadingGuide(false);
+    }
+  };
+
+  const handleBulkApprove = async () => {
+    if (selectedSubmissions.length === 0) return;
+    try {
+      setApproving(true);
+      await api.post(`/lecturer/courses/${courseId}/tasks/${taskId}/submissions/approve-ai-grades`, {
+        submission_ids: selectedSubmissions
+      });
+      setSelectedSubmissions([]);
+      await fetchTaskDetails();
+    } catch (err) {
+      console.error(err);
+      alert("Failed to approve AI grades.");
+    } finally {
+      setApproving(false);
+    }
+  };
+
+  const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.checked) {
+      const aiGraded = submissions.filter(s => s.grading_status === "ai_graded").map(s => s.id);
+      setSelectedSubmissions(aiGraded);
+    } else {
+      setSelectedSubmissions([]);
+    }
+  };
+
+  const handleSelectOne = (id: string, checked: boolean) => {
+    if (checked) {
+      setSelectedSubmissions(prev => [...prev, id]);
+    } else {
+      setSelectedSubmissions(prev => prev.filter(x => x !== id));
     }
   };
 
@@ -410,22 +448,59 @@ export default function LecturerTaskDetailPage({ params }: { params: Promise<{ c
               No students have submitted this task yet.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50">
-                    <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Student</th>
-                    <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Matric No.</th>
-                    <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Submitted At</th>
-                    <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Score</th>
-                    <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Status</th>
-                    <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
-                  {submissions.map((sub: any) => (
-                    <tr key={sub.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
-                      <td className="px-6 py-4">
+            <div className="flex flex-col">
+              <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-slate-50/50 dark:bg-slate-900/20">
+                <div className="text-sm text-slate-500">
+                  {selectedSubmissions.length} selected
+                </div>
+                {selectedSubmissions.length > 0 && (
+                  <button 
+                    onClick={handleBulkApprove}
+                    disabled={approving}
+                    className="bg-lasu-blue hover:bg-lasu-blue/90 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors disabled:opacity-50"
+                  >
+                    {approving ? <CircleNotch className="animate-spin" /> : <CheckCircle weight="bold" />}
+                    Approve AI Grades
+                  </button>
+                )}
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50">
+                      <th className="px-6 py-4 w-12">
+                        <input 
+                          type="checkbox" 
+                          className="rounded border-slate-300 text-lasu-blue focus:ring-lasu-blue"
+                          onChange={handleSelectAll}
+                          checked={
+                            submissions.filter(s => s.grading_status === "ai_graded").length > 0 &&
+                            selectedSubmissions.length === submissions.filter(s => s.grading_status === "ai_graded").length
+                          }
+                        />
+                      </th>
+                      <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Student</th>
+                      <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Matric No.</th>
+                      <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Submitted At</th>
+                      <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Score</th>
+                      <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Status</th>
+                      <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
+                    {submissions.map((sub: any) => (
+                      <tr key={sub.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
+                        <td className="px-6 py-4">
+                          {sub.grading_status === "ai_graded" && (
+                            <input 
+                              type="checkbox" 
+                              className="rounded border-slate-300 text-lasu-blue focus:ring-lasu-blue"
+                              checked={selectedSubmissions.includes(sub.id)}
+                              onChange={(e) => handleSelectOne(sub.id, e.target.checked)}
+                            />
+                          )}
+                        </td>
+                        <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
                           <div className="w-8 h-8 rounded-full bg-lasu-blue/10 flex items-center justify-center text-lasu-blue font-bold text-xs uppercase">
                             {sub.student_name.charAt(0)}
@@ -445,9 +520,11 @@ export default function LecturerTaskDetailPage({ params }: { params: Promise<{ c
                       </td>
                       <td className="px-6 py-4">
                         {sub.total_score !== null ? (
-                          <span className="font-bold text-lasu-navy dark:text-white">{sub.total_score}</span>
+                          <span className="font-bold text-lasu-navy dark:text-white">
+                            {sub.total_score} <span className="text-slate-400 font-normal">/ {task.total_score}</span>
+                          </span>
                         ) : (
-                          <span className="text-slate-400">-</span>
+                          <span className="text-slate-400">- / {task.total_score}</span>
                         )}
                       </td>
                       <td className="px-6 py-4">
@@ -482,9 +559,10 @@ export default function LecturerTaskDetailPage({ params }: { params: Promise<{ c
                 </tbody>
               </table>
             </div>
-          )}
-        </SpatialCard>
-      )}
+          </div>
+        )}
+      </SpatialCard>
+    )}
 
       {/* Add Question Modal */}
       {isQuestionModalOpen && (

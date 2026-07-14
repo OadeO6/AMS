@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { SpatialCard } from "@/components/ui/spatial-card";
-import { ChartBar, Clock, Books, Users, ArrowRight } from "@phosphor-icons/react/dist/ssr";
+import { ChartBar, Clock, Books, Users, ArrowRight, UserCheck, CheckSquareOffset, WarningCircle, ListChecks } from "@phosphor-icons/react/dist/ssr";
 
 export default function LecturerDashboardPage() {
   const [data, setData] = useState<any>(null);
@@ -51,7 +51,7 @@ export default function LecturerDashboardPage() {
         // Sort by date (ascending for upcoming sessions)
         allSessions.sort((a, b) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime());
         
-        const upcomingSessions = allSessions.filter((s) => s.status === "upcoming" || new Date(s.scheduled_at) > new Date());
+        const upcomingSessions = allSessions.filter((s: any) => s.status === "upcoming");
         
         setAnnouncements(allAnnouncements.slice(0, 5)); // show latest 5
         setSessions(upcomingSessions.slice(0, 5)); // show next 5
@@ -76,7 +76,7 @@ export default function LecturerDashboardPage() {
       {loading ? (
         <div className="p-8 text-center text-slate-500">Loading dashboard...</div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
           <SpatialCard className="p-6 flex flex-col gap-4">
             <div className="w-12 h-12 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center">
               <Books weight="duotone" size={24} />
@@ -106,7 +106,7 @@ export default function LecturerDashboardPage() {
               <ChartBar weight="duotone" size={24} />
             </div>
             <div>
-              <p className="text-sm font-medium text-slate-500">Average Class Score</p>
+              <p className="text-sm font-medium text-slate-500">Avg. Class Score</p>
               <h3 className="text-2xl font-bold text-lasu-navy dark:text-white">
                 {data?.overall_average_score !== null && data?.overall_average_score !== undefined 
                   ? `${data.overall_average_score.toFixed(1)}%` 
@@ -114,10 +114,85 @@ export default function LecturerDashboardPage() {
               </h3>
             </div>
           </SpatialCard>
+
+          <SpatialCard className="p-6 flex flex-col gap-4">
+            <div className="w-12 h-12 rounded-xl bg-orange-500/10 text-orange-500 flex items-center justify-center">
+              <UserCheck weight="duotone" size={24} />
+            </div>
+            <div>
+              <p className="text-sm font-medium text-slate-500">Avg. Attendance</p>
+              <h3 className="text-2xl font-bold text-lasu-navy dark:text-white">
+                {data?.overall_average_attendance !== null && data?.overall_average_attendance !== undefined 
+                  ? `${data.overall_average_attendance.toFixed(1)}%` 
+                  : 'N/A'}
+              </h3>
+            </div>
+          </SpatialCard>
+
+          <SpatialCard className="p-6 flex flex-col gap-4">
+            <div className="w-12 h-12 rounded-xl bg-cyan-500/10 text-cyan-500 flex items-center justify-center">
+              <CheckSquareOffset weight="duotone" size={24} />
+            </div>
+            <div>
+              <p className="text-sm font-medium text-slate-500">Classes Taken</p>
+              <h3 className="text-2xl font-bold text-lasu-navy dark:text-white">
+                {data?.total_classes_taken ?? 0}
+              </h3>
+            </div>
+          </SpatialCard>
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <SpatialCard className="p-6">
+          <h3 className="text-xl font-bold text-lasu-navy dark:text-white mb-4">Action Center</h3>
+          <div className="flex flex-col gap-4">
+            {(data?.pending_ai_approvals === 0 && data?.ungraded_submissions === 0 && data?.pending_registrations === 0) ? (
+              <div className="p-12 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-xl text-slate-500">
+                You're all caught up! No pending actions.
+              </div>
+            ) : (
+              <>
+                {data?.pending_ai_approvals > 0 && (
+                  <div className="p-4 flex items-center justify-between rounded-xl border border-purple-100 dark:border-purple-900/50 bg-purple-50/50 dark:bg-purple-900/20 group">
+                    <div>
+                      <h4 className="font-semibold text-purple-700 dark:text-purple-400 flex items-center gap-2">
+                        <WarningCircle size={18} weight="bold" /> AI Approvals
+                      </h4>
+                      <p className="text-sm text-slate-500 mt-1">
+                        {data.pending_ai_approvals} AI grade(s) waiting for review.
+                      </p>
+                    </div>
+                  </div>
+                )}
+                {data?.ungraded_submissions > 0 && (
+                  <div className="p-4 flex items-center justify-between rounded-xl border border-orange-100 dark:border-orange-900/50 bg-orange-50/50 dark:bg-orange-900/20 group">
+                    <div>
+                      <h4 className="font-semibold text-orange-700 dark:text-orange-400 flex items-center gap-2">
+                        <ListChecks size={18} weight="bold" /> Manual Grading
+                      </h4>
+                      <p className="text-sm text-slate-500 mt-1">
+                        {data.ungraded_submissions} submission(s) pending grading.
+                      </p>
+                    </div>
+                  </div>
+                )}
+                {data?.pending_registrations > 0 && (
+                  <div className="p-4 flex items-center justify-between rounded-xl border border-blue-100 dark:border-blue-900/50 bg-blue-50/50 dark:bg-blue-900/20 group">
+                    <div>
+                      <h4 className="font-semibold text-blue-700 dark:text-blue-400 flex items-center gap-2">
+                        <Users size={18} weight="bold" /> Registrations
+                      </h4>
+                      <p className="text-sm text-slate-500 mt-1">
+                        {data.pending_registrations} student(s) awaiting approval.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </SpatialCard>
         <SpatialCard className="p-6">
           <h3 className="text-xl font-bold text-lasu-navy dark:text-white mb-4">Recent Announcements</h3>
           {announcements.length > 0 ? (
@@ -158,6 +233,11 @@ export default function LecturerDashboardPage() {
                       <Clock size={14} /> 
                       {new Date(session.scheduled_at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                     </p>
+                    {session.notes && (
+                      <p className="text-xs text-slate-400 mt-2 line-clamp-1 border-l-2 border-slate-200 dark:border-slate-700 pl-2">
+                        {session.notes}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-3">
                     {session.venue && (

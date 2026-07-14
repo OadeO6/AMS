@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.user import User
 from app.models.task import Submission, Task
 from app.models.class_session import Attendance, ClassSession
-from app.models.course import CourseRegistration
+from app.models.course import CourseRegistration, CourseOffering, OfferingLecturer
 from app.schemas.analytics import (
     StudentCourseAnalytics,
     StudentGlobalAnalytics,
@@ -130,8 +130,114 @@ class AnalyticsService:
         )
 
     async def get_lecturer_global_metrics(self, lecturer_id: uuid.UUID) -> LecturerGlobalAnalytics:
+        # 1. Get all active course offerings for this lecturer
+        offerings_query = await self.session.execute(
+            select(CourseOffering.id)
+            .join(OfferingLecturer, OfferingLecturer.offering_id == CourseOffering.id)
+            .where(
+                OfferingLecturer.lecturer_id == lecturer_id,
+                CourseOffering.is_active == True
+            )
+        )
+        offering_ids = offerings_query.scalars().all()
+        
+        if not offering_ids:
+            return LecturerGlobalAnalytics(
+                active_courses=0,
+                total_students_across_courses=0,
+                overall_average_score=None,
+                overall_average_attendance=None,
+                total_classes_taken=0,
+                pending_ai_approvals=0,
+                ungraded_submissions=0,
+                pending_registrations=0
+            )
+
+        active_courses = len(offering_ids)
+
+        # 2. Total approved students
+        students_query = await self.session.execute(
+            select(func.count(CourseRegistration.id)).where(
+                CourseRegistration.offering_id.in_(offering_ids),
+                CourseRegistration.status == "approved"
+            )
+        )
+        total_students = students_query.scalar() or 0
+
+        # 3. Overall average score
+        scores_query = await self.session.execute(
+            select(Submission.total_score)
+            .join(Task, Task.id == Submission.task_id)
+            .where(
+                Task.offering_id.in_(offering_ids),
+                Submission.total_score.isnot(None),
+                Submission.grading_status.in_(["approved", "manually_adjusted"])
+            )
+        )
+        scores = scores_query.scalars().all()
+        overall_average_score = sum(scores) / len(scores) if scores else None
+
+        # 4. Total classes taken (completed sessions)
+        sessions_query = await self.session.execute(
+            select(func.count(ClassSession.id)).where(
+                ClassSession.offering_id.in_(offering_ids),
+                ClassSession.status == "completed"
+            )
+        )
+        total_classes_taken = sessions_query.scalar() or 0
+
+        # 5. Average attendance
+        attendance_query = await self.session.execute(
+            select(Attendance.status)
+            .join(ClassSession, ClassSession.id == Attendance.session_id)
+            .where(ClassSession.offering_id.in_(offering_ids))
+        )
+        attendances = attendance_query.scalars().all()
+        if attendances:
+            presents = sum(1 for a in attendances if a == "present")
+            overall_average_attendance = (presents / len(attendances)) * 100.0
+        else:
+            overall_average_attendance = None
+
+        # 6. Action Center Metrics
+        # Pending registrations
+        pending_reg_query = await self.session.execute(
+            select(func.count(CourseRegistration.id)).where(
+                CourseRegistration.offering_id.in_(offering_ids),
+                CourseRegistration.status == "pending"
+            )
+        )
+        pending_registrations = pending_reg_query.scalar() or 0
+
+        # Pending AI approvals
+        ai_approvals_query = await self.session.execute(
+            select(func.count(Submission.id))
+            .join(Task, Task.id == Submission.task_id)
+            .where(
+                Task.offering_id.in_(offering_ids),
+                Submission.grading_status == "ai_graded"
+            )
+        )
+        pending_ai_approvals = ai_approvals_query.scalar() or 0
+
+        # Ungraded submissions
+        ungraded_query = await self.session.execute(
+            select(func.count(Submission.id))
+            .join(Task, Task.id == Submission.task_id)
+            .where(
+                Task.offering_id.in_(offering_ids),
+                Submission.grading_status == "ungraded"
+            )
+        )
+        ungraded_submissions = ungraded_query.scalar() or 0
+
         return LecturerGlobalAnalytics(
-            active_courses=2,
-            total_students_across_courses=120,
-            overall_average_score=72.0
+            active_courses=active_courses,
+            total_students_across_courses=total_students,
+            overall_average_score=overall_average_score,
+            overall_average_attendance=overall_average_attendance,
+            total_classes_taken=total_classes_taken,
+            pending_ai_approvals=pending_ai_approvals,
+            ungraded_submissions=ungraded_submissions,
+            pending_registrations=pending_registrations
         )

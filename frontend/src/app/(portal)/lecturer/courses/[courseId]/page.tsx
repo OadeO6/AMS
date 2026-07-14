@@ -32,7 +32,7 @@ export default function LecturerCourseOverviewPage({ params }: { params: Promise
         setAnnouncements(sortedAnnouncements.slice(0, 3)); // show top 3
         
         const sortedSessions = (sessionsRes.data.sessions || [])
-          .filter((s: any) => s.status === "upcoming" || new Date(s.scheduled_at) > new Date())
+          .filter((s: any) => s.status === "upcoming")
           .sort((a: any, b: any) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime());
         setSessions(sortedSessions.slice(0, 5));
         

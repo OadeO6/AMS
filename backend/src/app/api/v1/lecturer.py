@@ -715,7 +715,31 @@ async def list_sessions(
 ):
     svc = LecturerService(session)
     sessions = await svc.list_sessions(current_user, offering_id, status=status, search=search)
-    return {"sessions": sessions}
+    
+    session_ids = [s.id for s in sessions]
+    counts = {}
+    if session_ids:
+        from sqlalchemy import select, func
+        from app.models.class_session import Attendance
+        query = select(Attendance.session_id, func.count(Attendance.id)).where(
+            Attendance.session_id.in_(session_ids),
+            Attendance.status == "present"
+        ).group_by(Attendance.session_id)
+        res = await session.execute(query)
+        counts = dict(res.all())
+        
+    items = []
+    for s in sessions:
+        items.append({
+            "id": s.id,
+            "title": s.title,
+            "scheduled_at": s.scheduled_at,
+            "venue": s.venue,
+            "status": s.status,
+            "attendance_count": counts.get(s.id, 0)
+        })
+        
+    return {"sessions": items}
 
 
 @router.get("/courses/{offering_id}/sessions/{session_id}", response_model=ClassSessionResponse)

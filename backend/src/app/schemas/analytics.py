@@ -58,5 +58,11 @@ class LecturerGlobalAnalytics(BaseModel):
     active_courses: int
     total_students_across_courses: int
     overall_average_score: float | None
+    overall_average_attendance: float | None = None
+    total_classes_taken: int = 0
+    
+    pending_ai_approvals: int = 0
+    ungraded_submissions: int = 0
+    pending_registrations: int = 0
 
     model_config = ConfigDict(from_attributes=True)
