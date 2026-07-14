@@ -35,6 +35,7 @@ from app.schemas.auth import (
     TokenPair,
     MessageResponse,
 )
+from app.schemas.admin import DepartmentListResponse, DepartmentListItem
 from app.schemas.user import (
     LecturerRegister,
     LecturerUpdate,
@@ -86,6 +87,21 @@ async def register_lecturer(payload: LecturerRegister, session: DBSession) -> To
     # TODO: Spec originally returned MessageResponse. TokenPair kept for PR feedback.
     _, tokens = await AuthService(session).register_lecturer(payload)
     return tokens
+
+
+@router.get(
+    "/departments",
+    response_model=DepartmentListResponse,
+    summary="List all departments (for registration)",
+    status_code=status.HTTP_200_OK,
+)
+async def list_all_departments(session: DBSession) -> DepartmentListResponse:
+    """List all departments publicly for the registration page."""
+    from app.models.department import Department
+    from sqlalchemy import select
+    result = await session.scalars(select(Department))
+    depts = result.all()
+    return DepartmentListResponse(departments=[DepartmentListItem.model_validate(d) for d in depts])
 
 
 # ---------------------------------------------------------------------------

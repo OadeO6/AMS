@@ -17,7 +17,6 @@ from app.dependencies import CurrentUser, get_current_user
 
 router = APIRouter(
     tags=["shared"],
-    dependencies=[Depends(get_current_user)],
 )
 
 from app.dependencies import DBSession
