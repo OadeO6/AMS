@@ -14,16 +14,18 @@ export default function AdminDashboardPage() {
     activeSession: "None",
   });
   const [recentUsers, setRecentUsers] = useState<any[]>([]);
+  const [pendingLecturers, setPendingLecturers] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchAdminStats = async () => {
       try {
-        const [facultiesRes, usersRes, sessionsRes, recentUsersRes] = await Promise.all([
+        const [facultiesRes, usersRes, sessionsRes, recentUsersRes, pendingLecturersRes] = await Promise.all([
           api.get("/admin/faculties"),
           api.get("/admin/users?limit=1"),
           api.get("/admin/academic-sessions"),
           api.get("/admin/users?limit=5"),
+          api.get("/admin/users?role=lecturer&is_authorized=false&limit=1"),
         ]);
 
         const faculties = facultiesRes.data.faculties || [];
@@ -46,6 +48,7 @@ export default function AdminDashboardPage() {
           activeSession: activeSessionObj ? activeSessionObj.name : "None",
         });
         setRecentUsers(recentUsersRes.data.users || []);
+        setPendingLecturers(pendingLecturersRes.data.pagination?.total || 0);
       } catch (e) {
         console.error("Failed to fetch admin stats", e);
       } finally {
@@ -60,6 +63,49 @@ export default function AdminDashboardPage() {
         <h1 className="text-3xl font-display font-bold text-lasu-navy dark:text-white mb-2">Admin Dashboard</h1>
         <p className="text-slate-500 dark:text-slate-400">System overview and quick management links.</p>
       </div>
+
+      {/* Pending Actions Section */}
+      {(!loading && (pendingLecturers > 0 || stats.activeSession === "None")) && (
+        <div className="flex flex-col gap-4">
+          <h2 className="text-xl font-bold text-lasu-navy dark:text-white flex items-center gap-2">
+            <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></div>
+            Pending Actions
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {pendingLecturers > 0 && (
+              <Link href="/admin/users?tab=lecturers" className="flex items-start justify-between p-4 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-100 dark:border-red-500/20 hover:shadow-md transition-all group">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-red-100 dark:bg-red-500/20 text-red-600 flex items-center justify-center shrink-0">
+                    <Users weight="duotone" size={20} />
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-red-700 dark:text-red-400">Authorize Lecturers</h4>
+                    <p className="text-sm text-red-600/80 dark:text-red-300/80 mt-0.5">
+                      {pendingLecturers} {pendingLecturers === 1 ? "lecturer is" : "lecturers are"} waiting for system access.
+                    </p>
+                  </div>
+                </div>
+              </Link>
+            )}
+            
+            {stats.activeSession === "None" && (
+              <Link href="/admin/academic-calendar" className="flex items-start justify-between p-4 rounded-xl bg-orange-50 dark:bg-orange-500/10 border border-orange-100 dark:border-orange-500/20 hover:shadow-md transition-all group">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-orange-100 dark:bg-orange-500/20 text-orange-600 flex items-center justify-center shrink-0">
+                    <CalendarBlank weight="duotone" size={20} />
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-orange-700 dark:text-orange-400">No Active Session</h4>
+                    <p className="text-sm text-orange-600/80 dark:text-orange-300/80 mt-0.5">
+                      The academic calendar requires an active session and semester.
+                    </p>
+                  </div>
+                </div>
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <SpatialCard className="p-6">

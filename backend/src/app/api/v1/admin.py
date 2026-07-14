@@ -272,12 +272,18 @@ async def list_users(
     role: UserRole | None = Query(None),
     department: uuid.UUID | None = Query(None),
     search: str | None = Query(None),
+    is_authorized: bool | None = Query(None),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
 ) -> UserListResponse:
     svc = UserService(session)
     total, users = await svc.list_users(
-        role=role, department_id=department, search=search, page=page, limit=limit
+        role=role, 
+        department_id=department, 
+        search=search, 
+        is_authorized=is_authorized,
+        page=page, 
+        limit=limit
     )
     return UserListResponse(
         users=[UserPublic.model_validate(u) for u in users],
