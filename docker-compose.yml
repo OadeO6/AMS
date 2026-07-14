@@ -178,7 +178,7 @@ services:
         echo "=================================================================="
         echo "   🔗 Services available on your host machine:"
         echo "   • Frontend (Dev Mode)    : http://localhost:$$FRONTEND_DEV_PORT"
-        echo "   • Frontend (Nginx Prod)  : http://localhost:$$FRONTEND_PROD_PORT"
+        echo "   • Frontend (Next.js Prod): http://localhost:$$FRONTEND_PROD_PORT"
         echo "   • Backend REST API       : http://localhost:$$API_PORT"
         echo "   • Swagger API Docs       : http://localhost:$$API_PORT/docs"
         echo "   • MinIO Admin Console    : http://localhost:$$MINIO_PORT"
