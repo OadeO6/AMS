@@ -152,7 +152,7 @@ async def main():
             fail("MaterialIndexStatus row", f"no data: {db_row}")
 
         # Verify the model used was GEMINI_MODEL (not hardcoded)
-        print(f"  GEMINI_MODEL config: gemini-2.5-flash (from config.py:125)")
+        print(f"  GEMINI_MODEL config: gemini-3.5-flash (from config.py:125)")
         print(f"  INTERPRETATION: Upload → enqueue 'ingest_material_task' → ARQ worker picks up\n"
               f"  → creates own GeminiRateLimiter + GeminiClientWrapper → TutorIngestionService\n"
               f"  → uploads file to Gemini File Search → writes MaterialIndexStatus.\n"

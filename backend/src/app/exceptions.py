@@ -31,14 +31,20 @@ class AppException(Exception):
 
     def __init__(
         self,
-        status_code: int,
-        detail: str,
+        status_code: int = 500,
+        detail: str = "Unknown error",
         error_code: str = "BAD_REQUEST",
     ) -> None:
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
         self.error_code = error_code
+
+    def __str__(self) -> str:
+        return self.detail
+
+    def __repr__(self) -> str:
+        return f"{self.__class__.__name__}(status_code={self.status_code}, detail={self.detail!r}, error_code={self.error_code!r})"
 
 
 class NotFoundError(AppException):

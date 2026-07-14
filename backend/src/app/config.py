@@ -56,7 +56,7 @@ class Settings(BaseSettings):
     SECRET_KEY: str
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
-    
+
     DEFAULT_ADMIN_EMAIL: str = "admin@ams.edu"
     DEFAULT_ADMIN_PASSWORD: str = "TestPass123!"
 
@@ -124,7 +124,7 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------
     # AI Tutor (Gemini)
     # ------------------------------------------------------------------
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.1-flash-lite"
     GEMINI_TIER: str = "free"                        # "free" | "paid"
     GEMINI_RETENTION_SAFETY_MARGIN_HOURS: int = 18   # keep under free tier's ~24h window
     GEMINI_SHORT_SESSION_TURN_THRESHOLD: int = 6
