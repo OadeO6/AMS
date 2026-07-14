@@ -1,4 +1,4 @@
-# Maven Frontend - Project Memory
+# AMS Frontend - Project Memory
 
 > **Purpose**: A living document to store project-specific context, decisions, and knowledge across sessions.
 > I will update this file as we make decisions, encounter specific bugs, or establish patterns.

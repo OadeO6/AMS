@@ -3,7 +3,7 @@
 import React, { useEffect, useState, use } from "react";
 import { api } from "@/lib/api";
 import { SpatialCard } from "@/components/ui/spatial-card";
-import { User, EnvelopeSimple, CheckCircle, Clock } from "@phosphor-icons/react/dist/ssr";
+import { User, IdentificationBadge, CheckCircle, Clock } from "@phosphor-icons/react/dist/ssr";
 
 export default function CourseStudentsPage({ params }: { params: Promise<{ courseId: string }> }) {
   const { courseId } = use(params);
@@ -49,7 +49,7 @@ export default function CourseStudentsPage({ params }: { params: Promise<{ cours
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50">
                   <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Student Name</th>
-                  <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Email Address</th>
+                  <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Matric Number</th>
                   <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Registration Status</th>
                 </tr>
               </thead>
@@ -67,9 +67,9 @@ export default function CourseStudentsPage({ params }: { params: Promise<{ cours
                       </div>
                     </td>
                     <td className="px-6 py-4">
-                      <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-                        <EnvelopeSimple size={16} />
-                        {student.email}
+                      <div className="flex items-center gap-2 font-mono text-sm text-slate-700 dark:text-slate-300">
+                        <IdentificationBadge size={16} className="text-lasu-blue shrink-0" />
+                        {student.matric_num || <span className="text-slate-400 italic">N/A</span>}
                       </div>
                     </td>
                     <td className="px-6 py-4">

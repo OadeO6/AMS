@@ -42,7 +42,7 @@ export function AiTutorOverlay() {
         {
           id: "welcome-1",
           role: "ai",
-          text: "Hi there! I'm Maven, your personal AI Tutor. I can help explain course concepts, assist with assignments, or answer questions about your grades. How can I help you today?"
+          text: "Hi there! I'm AMS, your personal AI Tutor. I can help explain course concepts, assist with assignments, or answer questions about your grades. How can I help you today?"
         }
       ],
       updatedAt: Date.now()
@@ -266,7 +266,7 @@ export function AiTutorOverlay() {
                       className="flex items-center gap-1.5 text-white hover:bg-white/10 px-2 py-1 -ml-2 rounded-lg transition-colors"
                     >
                       <div className="flex flex-col items-start">
-                        <span className="font-bold text-sm tracking-wide leading-tight">Maven</span>
+                        <span className="font-bold text-sm tracking-wide leading-tight">AMS</span>
                         <span className="text-white/80 text-[10px] font-semibold truncate max-w-[140px] leading-tight flex items-center gap-1">
                           {activeChat.context.name}
                         </span>
@@ -305,7 +305,7 @@ export function AiTutorOverlay() {
                     </AnimatePresence>
                   </div>
                 )}
-                {isMinimized && <h3 className="text-white font-bold text-sm tracking-wide">Maven Tutor</h3>}
+                {isMinimized && <h3 className="text-white font-bold text-sm tracking-wide">AMS Tutor</h3>}
               </div>
               <div className="flex items-center gap-1">
                 {!isMinimized && (
@@ -396,7 +396,7 @@ export function AiTutorOverlay() {
                         value={inputText}
                         onChange={(e) => setInputText(e.target.value)}
                         onKeyDown={handleKeyDown}
-                        placeholder={`Ask Maven about ${activeChat.context.name}...`} 
+                        placeholder={`Ask AMS about ${activeChat.context.name}...`} 
                         className="w-full bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-full py-3 pl-4 pr-12 text-sm outline-none focus:ring-2 focus:ring-lasu-blue/20 focus:border-lasu-blue transition-all dark:text-white"
                       />
                       <button 

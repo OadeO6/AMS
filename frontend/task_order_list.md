@@ -1,4 +1,4 @@
-# Maven Frontend - Task Order List
+# AMS Frontend - Task Order List
 
 - `[ ]` **Phase 1: Project Setup & Theming**
   - `[ ]` Install Tailwind CSS, Radix UI, Framer Motion, and Phosphor Icons.

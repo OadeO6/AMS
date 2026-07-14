@@ -51,7 +51,7 @@ export const SpatialCard = ({ children, className, ...props }: SpatialCardProps)
         "relative rounded-2xl bg-white/40 dark:bg-black/40 p-8 shadow-2xl backdrop-blur-xl border border-white/30 dark:border-white/10",
         className
       )}
-      {...props}
+      {...(props as any)}
     >
       <div
         style={{ transform: "translateZ(50px)" }}

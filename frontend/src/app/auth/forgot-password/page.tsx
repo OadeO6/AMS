@@ -40,7 +40,7 @@ export default function ForgotPasswordPage() {
           <div className="w-12 h-12 flex items-center justify-center">
             <img src="/logo.png" alt="LASU Logo" className="w-full h-full object-contain drop-shadow-md" />
           </div>
-          <span className="font-display font-bold text-3xl tracking-tight text-lasu-navy dark:text-white">Maven.</span>
+          <span className="font-display font-bold text-3xl tracking-tight text-lasu-navy dark:text-white">AMS.</span>
         </div>
 
         <SpatialCard className="w-full max-w-md p-8 md:p-10 relative overflow-hidden">

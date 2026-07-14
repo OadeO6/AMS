@@ -3,7 +3,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { SpatialCard } from "@/components/ui/spatial-card";
-import { Books, UserCircle } from "@phosphor-icons/react/dist/ssr";
+import { Books, ChalkboardTeacher } from "@phosphor-icons/react/dist/ssr";
 
 export default function StudentCoursesPage() {
   const [courses, setCourses] = useState<any[]>([]);
@@ -57,7 +57,11 @@ export default function StudentCoursesPage() {
                 </div>
                 <div className="flex items-center gap-4 mt-4 pt-4 border-t border-slate-100 dark:border-slate-800/50 text-sm text-slate-500">
                   <div className="flex items-center gap-1.5">
-                    <UserCircle size={16} /> <span>{course.lecturer ? `${course.lecturer.first_name} ${course.lecturer.last_name}` : "Unknown Lecturer"}</span>
+                    <ChalkboardTeacher size={16} weight="duotone" className="text-lasu-blue" />
+                    <span className="font-medium text-slate-700 dark:text-slate-300">
+                      {course.lecturer ? `${course.lecturer.first_name} ${course.lecturer.last_name}` : "Unknown Lecturer"}
+                    </span>
+                    <span className="text-xs text-slate-400">· Lecturer</span>
                   </div>
                 </div>
               </SpatialCard>

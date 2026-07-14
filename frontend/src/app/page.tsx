@@ -21,7 +21,7 @@ export default function Home() {
             <div className="w-12 h-12 flex items-center justify-center">
               <img src="/logo.png" alt="Lagos State University Logo" className="w-full h-full object-contain drop-shadow-md" />
             </div>
-            <span className="font-display font-bold text-2xl tracking-tight text-lasu-navy dark:text-white">Maven.</span>
+            <span className="font-display font-bold text-2xl tracking-tight text-lasu-navy dark:text-white">AMS.</span>
           </div>
           <div className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-700 dark:text-slate-300">
             <a href="#" className="hover:text-lasu-blue transition-colors">Portals</a>

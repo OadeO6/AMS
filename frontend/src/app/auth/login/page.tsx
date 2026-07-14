@@ -49,7 +49,7 @@ export default function LoginPage() {
           <div className="w-12 h-12 flex items-center justify-center">
             <img src="/logo.png" alt="LASU Logo" className="w-full h-full object-contain drop-shadow-md" />
           </div>
-          <span className="font-display font-bold text-3xl tracking-tight text-lasu-navy dark:text-white">Maven.</span>
+          <span className="font-display font-bold text-3xl tracking-tight text-lasu-navy dark:text-white">AMS.</span>
         </div>
 
         <SpatialCard className="w-full max-w-md p-8 md:p-10">
@@ -142,7 +142,7 @@ export default function LoginPage() {
               </div>
               <div>
                 <h4 className="font-display font-semibold text-slate-900 dark:text-white">Login Successful</h4>
-                <p className="text-sm text-slate-500 dark:text-slate-400">Welcome to Maven. Redirecting to your portal...</p>
+                <p className="text-sm text-slate-500 dark:text-slate-400">Welcome to AMS. Redirecting to your portal...</p>
               </div>
             </motion.div>
           )}

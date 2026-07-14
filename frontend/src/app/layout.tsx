@@ -14,7 +14,7 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: "Maven AMS | Lagos State University",
+  title: "AMS | Lagos State University",
   description: "Academic Management System for Lagos State University",
 };
 

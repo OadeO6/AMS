@@ -10,6 +10,9 @@ export interface UserProfile {
   roles: string[];
   role: string;
   department?: { id: string; name: string };
+  department_id?: string;
+  phone?: string;
+  avatar?: string;
   matric_num?: string;
   staff_id?: string;
   authorized?: boolean;

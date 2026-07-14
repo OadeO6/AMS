@@ -171,7 +171,7 @@ export default function CourseAnalyticsPage({ params }: { params: Promise<{ cour
                         {student.first_name} {student.last_name}
                       </div>
                       <div className="text-xs text-slate-500 font-mono mt-0.5">
-                        {student.matric_num || student.student_id.split("-")[0]}
+                        {student.matric_num || <span className="italic text-slate-400">N/A</span>}
                       </div>
                     </TableCell>
                     <TableCell className="text-right font-medium text-orange-600 dark:text-orange-400">

@@ -91,7 +91,7 @@ export default function ProfilePage() {
           </h1>
           <p className="text-slate-500 font-medium flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-green-500"></span>
-            {user?.role?.toLowerCase() === "hod" ? "HOD" : user?.role?.charAt(0).toUpperCase() + user?.role?.slice(1) || ""} {user?.department_id ? "• Department Assigned" : ""}
+            {user?.role?.toLowerCase() === "hod" ? "HOD" : (user?.role ? user.role.charAt(0).toUpperCase() + user.role.slice(1) : "")} {user?.department_id ? "• Department Assigned" : ""}
           </p>
         </div>
       </div>

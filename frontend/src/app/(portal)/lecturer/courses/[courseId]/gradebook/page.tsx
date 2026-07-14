@@ -132,14 +132,14 @@ export default function CourseGradebookPage({ params }: { params: Promise<{ cour
   const handleExportCSV = () => {
     if (!grades.length) return;
     
-    const headers = ["Student Name", "Student ID"];
+    const headers = ["Student Name", "Matric Number"];
     taskCols.forEach(col => headers.push(col.title));
     headers.push("Calculated Average", "Calculated Grade", "Manual Grade", "Notes");
 
     const rows = grades.map(g => {
       const rowData = [
         g.name || "Unknown",
-        g.matric_num || g.student_id.split("-")[0],
+        g.matric_num || "N/A",
       ];
       
       taskCols.forEach(col => {
@@ -218,7 +218,7 @@ export default function CourseGradebookPage({ params }: { params: Promise<{ cour
                 <TableRow key={i}>
                   <TableCell>
                     <div className="font-medium text-lasu-navy dark:text-white">{g.name || "Unknown"}</div>
-                    <div className="text-xs text-slate-500 font-mono mt-0.5">{g.matric_num || g.student_id.split("-")[0]}</div>
+                    <div className="text-xs text-slate-500 font-mono mt-0.5">{g.matric_num || <span className="italic text-slate-400">N/A</span>}</div>
                   </TableCell>
                   
                   {taskCols.map(col => {

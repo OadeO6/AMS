@@ -1,6 +1,6 @@
-# Maven (LASU AMS) - Frontend Implementation Plan
+# AMS (LASU AMS) - Frontend Implementation Plan
 
-This document outlines the architecture, feature list, and implementation strategy for the frontend of Maven, the academic management system for Lagos State University.
+This document outlines the architecture, feature list, and implementation strategy for the frontend of AMS, the academic management system for Lagos State University.
 
 ## Features List
 

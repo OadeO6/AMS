@@ -48,7 +48,7 @@ export const MagneticButton = forwardRef<HTMLButtonElement, MagneticButtonProps>
           "relative overflow-hidden rounded-full bg-lasu-navy text-white px-8 py-3 font-medium tracking-wide shadow-lg hover:shadow-lasu-blue/30 backdrop-blur-md border border-white/10",
           className
         )}
-        {...props}
+        {...(props as any)}
       >
         <span className="relative z-10 flex items-center justify-center gap-2">{children}</span>
         <div className="absolute inset-0 bg-lasu-gradient opacity-0 transition-opacity duration-300 hover:opacity-100" />
