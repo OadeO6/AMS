@@ -17,7 +17,8 @@ import {
   CalendarBlank,
   ChartBar,
   UserCircle,
-  Sparkle
+  Sparkle,
+  Compass
 } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
@@ -56,6 +57,7 @@ export function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
   const studentMenuItems = [
     { name: "Dashboard", href: "/student", icon: House },
     { name: "My Courses", href: "/student/courses", icon: Books },
+    { name: "Explore Courses", href: "/student/explore", icon: Compass },
     { name: "Analytics", href: "/student/analytics", icon: ChartBar },
     { name: "AI Tutor", href: "/student/ai-tutor", icon: Sparkle, isAI: true },
   ];

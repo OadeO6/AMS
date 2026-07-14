@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect, Suspense } from "react";
+import React, { useState, useRef, useEffect, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -12,17 +12,25 @@ import {
   ChatCircleDots,
   ClockCounterClockwise,
   BookOpen,
+  WarningCircle,
 } from "@phosphor-icons/react/dist/ssr";
 import { api } from "@/lib/api";
+import { streamTutorChat } from "@/lib/tutor-sse";
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
 
 type Message = {
   id: string;
   role: "user" | "ai";
   text: string;
+  streaming?: boolean; // true while SSE is still arriving
 };
 
 type ChatSession = {
-  id: string;
+  id: string;               // local UI id
+  backendSessionId?: string; // real backend UUID, set after first session create
   title: string;
   context: { type: "general" | "course" | "material"; id?: string; name: string };
   messages: Message[];
@@ -32,17 +40,27 @@ type ChatSession = {
 const WELCOME_TEXT =
   "Hi there! I'm your AMS AI Tutor. I can help explain course concepts, assist with assignments, or answer questions about your grades. How can I help you today?";
 
+// ---------------------------------------------------------------------------
+// Page entry
+// ---------------------------------------------------------------------------
+
 export default function AiTutorPage() {
   return (
-    <Suspense fallback={
-      <div className="flex-1 flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-lasu-blue border-t-transparent rounded-full animate-spin" />
-      </div>
-    }>
+    <Suspense
+      fallback={
+        <div className="flex-1 flex items-center justify-center">
+          <div className="w-8 h-8 border-4 border-lasu-blue border-t-transparent rounded-full animate-spin" />
+        </div>
+      }
+    >
       <AiTutorContent />
     </Suspense>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Main component
+// ---------------------------------------------------------------------------
 
 function AiTutorContent() {
   const searchParams = useSearchParams();
@@ -51,6 +69,7 @@ function AiTutorContent() {
   const [courses, setCourses] = useState<any[]>([]);
   const [isContextOpen, setIsContextOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const [chats, setChats] = useState<ChatSession[]>([
     {
@@ -63,89 +82,47 @@ function AiTutorContent() {
   ]);
   const [activeChatId, setActiveChatId] = useState<string>("default-1");
 
-  const activeChat = chats.find((c) => c.id === activeChatId) || chats[0];
-  const messages = activeChat?.messages || [];
+  const activeChat = chats.find((c) => c.id === activeChatId) ?? chats[0];
+  const messages = activeChat?.messages ?? [];
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const contextDropdownRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Fetch courses for context switching
+  // -------------------------------------------------------------------------
+  // Data fetching
+  // -------------------------------------------------------------------------
+
   useEffect(() => {
-    const fetchCourses = async () => {
-      try {
-        const { data } = await api.get("/student/courses");
-        setCourses(data.courses || data || []);
-      } catch (e) {
-        console.error("Failed to fetch courses for AI context", e);
-      }
-    };
-    fetchCourses();
+    api
+      .get("/student/courses")
+      .then(({ data }) => setCourses(data.courses ?? data ?? []))
+      .catch(() => {});
   }, []);
 
-  // Pre-load context from URL query params (e.g., from materials page)
+  // Pre-load context from URL query params (e.g., deep-link from materials page)
   useEffect(() => {
     const contextType = searchParams.get("context");
     const contextId = searchParams.get("id");
     const contextName = searchParams.get("name");
     if (contextType && contextName) {
-      const newChatId = Date.now().toString();
-      const newChat: ChatSession = {
-        id: newChatId,
-        title: `Chat: ${contextName}`,
-        context: { type: contextType as any, id: contextId || undefined, name: contextName },
-        messages: [
-          {
-            id: `welcome-${newChatId}`,
-            role: "ai",
-            text: `Hi! I've loaded "${contextName}". What would you like to know about this material?`,
-          },
-        ],
-        updatedAt: Date.now(),
-      };
-      setChats((prev) => {
-        const filtered = prev.filter(
-          (c) => !(c.id === "default-1" && c.messages.length === 1)
-        );
-        return [newChat, ...filtered].sort((a, b) => b.updatedAt - a.updatedAt);
-      });
-      setActiveChatId(newChatId);
+      openNewChatWithContext(contextType as any, contextId ?? undefined, contextName);
     }
-  // Only run on mount
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Listen for open-ai-tutor events from materials page
+  // Listen for custom event dispatched by other parts of the app
   useEffect(() => {
     const handleOpenTutor = (e: Event) => {
-      const customEvent = e as CustomEvent;
-      const { type, id, name } = customEvent.detail.context;
-      const newChatId = Date.now().toString();
-      const newChat: ChatSession = {
-        id: newChatId,
-        title: `Chat: ${name}`,
-        context: { type, id, name },
-        messages: [
-          {
-            id: `welcome-${newChatId}`,
-            role: "ai",
-            text: `Hi! I've loaded "${name}". What would you like to know about this document?`,
-          },
-        ],
-        updatedAt: Date.now(),
-      };
-      setChats((prev) => {
-        const filtered = prev.filter(
-          (c) => !(c.id === "default-1" && c.messages.length === 1)
-        );
-        return [newChat, ...filtered].sort((a, b) => b.updatedAt - a.updatedAt);
-      });
-      setActiveChatId(newChatId);
+      const { type, id, name } = (e as CustomEvent).detail.context;
+      openNewChatWithContext(type, id, name);
     };
     window.addEventListener("open-ai-tutor", handleOpenTutor);
     return () => window.removeEventListener("open-ai-tutor", handleOpenTutor);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Close context dropdown on outside click
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (
@@ -155,72 +132,168 @@ function AiTutorContent() {
         setIsContextOpen(false);
       }
     };
-    if (isContextOpen) {
-      document.addEventListener("mousedown", handleClickOutside);
-    }
+    if (isContextOpen) document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isContextOpen]);
 
+  // Auto-scroll
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isTyping]);
 
-  const updateChatMessages = (
-    chatId: string,
-    updater: (msgs: Message[]) => Message[]
+  // -------------------------------------------------------------------------
+  // Helpers
+  // -------------------------------------------------------------------------
+
+  const openNewChatWithContext = (
+    type: ChatSession["context"]["type"],
+    id: string | undefined,
+    name: string
   ) => {
-    setChats((prev) =>
-      prev.map((chat) => {
-        if (chat.id !== chatId) return chat;
-        const newMessages = updater(chat.messages);
-        let newTitle = chat.title;
-        if (newTitle === "New Chat" && newMessages.length > 1) {
-          const firstUserMsg =
-            newMessages.find((m) => m.role === "user")?.text || "New Chat";
-          newTitle =
-            firstUserMsg.length > 30
-              ? firstUserMsg.substring(0, 30) + "..."
-              : firstUserMsg;
-        }
-        return { ...chat, messages: newMessages, title: newTitle, updatedAt: Date.now() };
-      })
-    );
+    const newChatId = Date.now().toString();
+    const newChat: ChatSession = {
+      id: newChatId,
+      title: `Chat: ${name}`,
+      context: { type, id, name },
+      messages: [
+        {
+          id: `welcome-${newChatId}`,
+          role: "ai",
+          text: `Hi! I've loaded "${name}". What would you like to know?`,
+        },
+      ],
+      updatedAt: Date.now(),
+    };
+    setChats((prev) => {
+      const filtered = prev.filter(
+        (c) => !(c.id === "default-1" && c.messages.length === 1)
+      );
+      return [newChat, ...filtered].sort((a, b) => b.updatedAt - a.updatedAt);
+    });
+    setActiveChatId(newChatId);
   };
+
+  /** Generic message list mutator */
+  const mutateChatMessages = useCallback(
+    (chatId: string, updater: (msgs: Message[]) => Message[]) => {
+      setChats((prev) =>
+        prev.map((chat) => {
+          if (chat.id !== chatId) return chat;
+          const newMessages = updater(chat.messages);
+          let newTitle = chat.title;
+          if (newTitle === "New Chat" && newMessages.length > 1) {
+            const first = newMessages.find((m) => m.role === "user")?.text ?? "New Chat";
+            newTitle = first.length > 30 ? first.slice(0, 30) + "…" : first;
+          }
+          return { ...chat, messages: newMessages, title: newTitle, updatedAt: Date.now() };
+        })
+      );
+    },
+    []
+  );
+
+  /** Patch a single message's text (used for streaming updates) */
+  const patchMessageText = useCallback(
+    (chatId: string, msgId: string, text: string, streaming: boolean) => {
+      setChats((prev) =>
+        prev.map((chat) => {
+          if (chat.id !== chatId) return chat;
+          return {
+            ...chat,
+            messages: chat.messages.map((m) =>
+              m.id === msgId ? { ...m, text, streaming } : m
+            ),
+          };
+        })
+      );
+    },
+    []
+  );
+
+  const setBackendSessionId = useCallback(
+    (chatId: string, backendSessionId: string) => {
+      setChats((prev) =>
+        prev.map((c) => (c.id === chatId ? { ...c, backendSessionId } : c))
+      );
+    },
+    []
+  );
+
+  // -------------------------------------------------------------------------
+  // Send message
+  // -------------------------------------------------------------------------
 
   const handleSend = async () => {
     if (!inputText.trim() || isTyping) return;
-    const userMessage: Message = {
-      id: Date.now().toString(),
+
+    // Require a course context
+    if (activeChat.context.type === "general" || !activeChat.context.id) {
+      setError(
+        "Please select a course from the dropdown above. The AI Tutor is scoped to specific course materials."
+      );
+      return;
+    }
+
+    setError(null);
+
+    const userMsg: Message = {
+      id: `user-${Date.now()}`,
       role: "user",
       text: inputText.trim(),
     };
+    const aiMsgId = `ai-${Date.now() + 1}`;
     const currentChatId = activeChatId;
     const currentContext = activeChat.context;
-    updateChatMessages(currentChatId, (prev) => [...prev, userMessage]);
+
+    // Optimistically add the user message and a blank streaming AI bubble
+    mutateChatMessages(currentChatId, (prev) => [
+      ...prev,
+      userMsg,
+      { id: aiMsgId, role: "ai", text: "", streaming: true },
+    ]);
     setInputText("");
     setIsTyping(true);
 
     try {
-      const payload: any = { message: userMessage.text };
-      if (currentContext.type === "course" && currentContext.id) {
-        payload.course_offering_id = currentContext.id;
-      } else if (currentContext.type === "material" && currentContext.id) {
-        payload.material_id = currentContext.id;
+      // Step 1: Create a backend session if we don't have one yet
+      let sessionId = activeChat.backendSessionId;
+      if (!sessionId) {
+        const { data: sessionData } = await api.post("/tutor/sessions", {
+          offering_id: currentContext.id,
+          title: `Chat: ${currentContext.name}`,
+        });
+        sessionId = sessionData.id as string;
+        setBackendSessionId(currentChatId, sessionId);
       }
-      const { data } = await api.post("/student/ai-tutor/chat", payload);
-      const aiResponse: Message = {
-        id: (Date.now() + 1).toString(),
-        role: "ai",
-        text: data.response || data.message || "I'm unable to respond right now. Please try again.",
-      };
-      updateChatMessages(currentChatId, (prev) => [...prev, aiResponse]);
-    } catch (err) {
-      const aiResponse: Message = {
-        id: (Date.now() + 1).toString(),
-        role: "ai",
-        text: `I'm currently tuned to "${currentContext.name}". I'm having trouble connecting to the server right now — please try again in a moment.`,
-      };
-      updateChatMessages(currentChatId, (prev) => [...prev, aiResponse]);
+
+      // Step 2: Stream the response — update the AI bubble in-place as chunks arrive
+      const fullText = await streamTutorChat(
+        sessionId,
+        userMsg.text,
+        (partial) => {
+          patchMessageText(currentChatId, aiMsgId, partial, true);
+        }
+      );
+
+      // Mark streaming done
+      patchMessageText(
+        currentChatId,
+        aiMsgId,
+        fullText || "I've processed your message. Is there anything else you'd like to know?",
+        false
+      );
+    } catch (err: any) {
+      const status = err?.status ?? err?.response?.status;
+      let errorMsg =
+        "I'm having trouble connecting to the server right now — please try again in a moment.";
+      if (status === 403) {
+        errorMsg =
+          "You don't appear to be enrolled in this course. Please contact your administrator.";
+      } else if (status === 404) {
+        errorMsg = "The tutor session could not be found. Please start a new chat.";
+        setBackendSessionId(currentChatId, "");
+      }
+      patchMessageText(currentChatId, aiMsgId, errorMsg, false);
     } finally {
       setIsTyping(false);
     }
@@ -235,16 +308,19 @@ function AiTutorContent() {
 
   const startNewChat = () => {
     const newChatId = Date.now().toString();
-    const newChat: ChatSession = {
-      id: newChatId,
-      title: "New Chat",
-      context: { type: "general", name: "General Knowledge" },
-      messages: [{ id: "welcome-new", role: "ai", text: "Hi again! What would you like to explore next?" }],
-      updatedAt: Date.now(),
-    };
-    setChats((prev) => [newChat, ...prev].sort((a, b) => b.updatedAt - a.updatedAt));
+    setChats((prev) => [
+      {
+        id: newChatId,
+        title: "New Chat",
+        context: { type: "general", name: "General Knowledge" },
+        messages: [{ id: "welcome-new", role: "ai", text: "Hi again! What would you like to explore next?" }],
+        updatedAt: Date.now(),
+      },
+      ...prev,
+    ]);
     setActiveChatId(newChatId);
     setIsHistoryOpen(false);
+    setError(null);
     inputRef.current?.focus();
   };
 
@@ -255,7 +331,14 @@ function AiTutorContent() {
       )
     );
     setIsContextOpen(false);
+    setError(null);
   };
+
+  // -------------------------------------------------------------------------
+  // Render
+  // -------------------------------------------------------------------------
+
+  const isGeneralContext = activeChat.context.type === "general";
 
   return (
     <div className="flex flex-col h-[calc(100vh-8rem)] max-h-[900px] gap-0">
@@ -280,7 +363,7 @@ function AiTutorContent() {
             }`}
           >
             <ClockCounterClockwise size={16} weight="bold" />
-            {!isHistoryOpen ? "History" : "Hide History"}
+            {isHistoryOpen ? "Hide History" : "History"}
           </button>
           <button
             onClick={startNewChat}
@@ -306,13 +389,15 @@ function AiTutorContent() {
             >
               <div className="w-[280px] h-full bg-white/60 dark:bg-black/60 backdrop-blur-xl border border-slate-200/50 dark:border-slate-800/50 rounded-2xl flex flex-col">
                 <div className="p-4 border-b border-slate-100 dark:border-slate-800/50">
-                  <h3 className="font-bold text-slate-700 dark:text-slate-200 text-sm">Chat History</h3>
+                  <h3 className="font-bold text-slate-700 dark:text-slate-200 text-sm">
+                    Chat History
+                  </h3>
                 </div>
                 <div className="flex-1 overflow-y-auto p-2 space-y-1">
                   {chats.map((chat) => (
                     <button
                       key={chat.id}
-                      onClick={() => { setActiveChatId(chat.id); }}
+                      onClick={() => setActiveChatId(chat.id)}
                       className={`w-full text-left p-3 rounded-xl flex items-start gap-3 transition-colors ${
                         activeChatId === chat.id
                           ? "bg-lasu-blue/10 text-lasu-blue"
@@ -326,7 +411,9 @@ function AiTutorContent() {
                       />
                       <div className="flex-1 overflow-hidden">
                         <p className="text-sm font-semibold truncate">{chat.title}</p>
-                        <p className="text-xs text-slate-400 truncate mt-0.5">{chat.context.name}</p>
+                        <p className="text-xs text-slate-400 truncate mt-0.5">
+                          {chat.context.name}
+                        </p>
                       </div>
                     </button>
                   ))}
@@ -350,7 +437,9 @@ function AiTutorContent() {
                   className="flex items-center gap-1.5 text-white hover:bg-white/10 px-2 py-1 -ml-2 rounded-lg transition-colors"
                 >
                   <div className="flex flex-col items-start">
-                    <span className="font-bold text-sm tracking-wide leading-tight">AMS AI Tutor</span>
+                    <span className="font-bold text-sm tracking-wide leading-tight">
+                      AMS AI Tutor
+                    </span>
                     <span className="text-white/80 text-[10px] font-semibold truncate max-w-[200px] leading-tight flex items-center gap-1">
                       <BookOpen size={10} weight="fill" /> {activeChat.context.name}
                     </span>
@@ -372,28 +461,17 @@ function AiTutorContent() {
                       className="absolute top-full left-0 mt-2 w-64 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden py-1 z-50"
                     >
                       <div className="px-3 py-2 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-zinc-900/50">
-                        Context
+                        My Courses
                       </div>
-                      <button
-                        onClick={() => switchContext({ type: "general", name: "General Knowledge" })}
-                        className={`w-full text-left px-4 py-2.5 text-sm flex items-center gap-2 hover:bg-slate-50 dark:hover:bg-slate-800 ${
-                          activeChat.context.type === "general"
-                            ? "bg-lasu-blue/5 text-lasu-blue font-semibold"
-                            : "text-slate-700 dark:text-slate-300"
-                        }`}
-                      >
-                        General Knowledge
-                      </button>
-                      {courses.length > 0 && (
-                        <div className="px-3 py-2 mt-1 text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-50 dark:bg-zinc-900/50">
-                          My Courses
-                        </div>
-                      )}
                       {courses.map((course) => (
                         <button
                           key={course.id}
                           onClick={() =>
-                            switchContext({ type: "course", id: course.id, name: course.code })
+                            switchContext({
+                              type: "course",
+                              id: course.id,
+                              name: course.code,
+                            })
                           }
                           className={`w-full text-left px-4 py-2.5 text-sm flex items-center gap-2 hover:bg-slate-50 dark:hover:bg-slate-800 ${
                             activeChat.context.id === course.id
@@ -406,6 +484,11 @@ function AiTutorContent() {
                           </span>
                         </button>
                       ))}
+                      {courses.length === 0 && (
+                        <p className="px-4 py-3 text-sm text-slate-400 italic">
+                          No enrolled courses found.
+                        </p>
+                      )}
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -415,6 +498,7 @@ function AiTutorContent() {
 
           {/* Messages */}
           <div className="flex-1 overflow-y-auto p-6 space-y-4 scroll-smooth">
+            {/* Empty state */}
             {messages.length === 1 && messages[0].role === "ai" && (
               <div className="flex flex-col items-center justify-center py-12 text-center px-4">
                 <div className="w-20 h-20 rounded-full bg-lasu-blue/10 text-lasu-blue flex items-center justify-center mb-5">
@@ -424,14 +508,31 @@ function AiTutorContent() {
                   How can I help you today?
                 </h3>
                 <p className="text-sm text-slate-500 max-w-[320px]">
-                  I'm tuned to{" "}
-                  <span className="font-semibold text-lasu-blue">{activeChat.context.name}</span>.
-                  Ask me to explain a concept or help with a problem!
+                  {isGeneralContext
+                    ? "Select a course from the dropdown above to start chatting."
+                    : <>I'm tuned to{" "}<span className="font-semibold text-lasu-blue">{activeChat.context.name}</span>. Ask me to explain a concept or help with a problem!</>}
                 </p>
               </div>
             )}
 
+            {/* Error banner */}
+            <AnimatePresence>
+              {error && (
+                <motion.div
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  className="flex items-start gap-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 rounded-xl px-4 py-3 text-sm text-amber-800 dark:text-amber-300"
+                >
+                  <WarningCircle size={18} weight="fill" className="shrink-0 mt-0.5" />
+                  <span>{error}</span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Message bubbles */}
             {messages.map((msg) => {
+              // Hide the lone welcome message (shown as empty state above)
               if (messages.length === 1 && msg.role === "ai") return null;
               return (
                 <div
@@ -444,19 +545,24 @@ function AiTutorContent() {
                     </div>
                   )}
                   <div
-                    className={`max-w-[75%] rounded-2xl px-5 py-3 text-sm shadow-sm ${
+                    className={`max-w-[75%] rounded-2xl px-5 py-3 text-sm shadow-sm whitespace-pre-wrap ${
                       msg.role === "user"
                         ? "bg-lasu-blue text-white rounded-tr-sm"
                         : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-tl-sm border border-slate-200/50 dark:border-slate-700/50"
                     }`}
                   >
                     {msg.text}
+                    {/* Blinking cursor while streaming */}
+                    {msg.streaming && (
+                      <span className="inline-block w-0.5 h-4 bg-lasu-blue ml-0.5 align-middle animate-pulse" />
+                    )}
                   </div>
                 </div>
               );
             })}
 
-            {isTyping && (
+            {/* Typing indicator (shown only before first chunk arrives) */}
+            {isTyping && !messages.some((m) => m.streaming) && (
               <div className="flex justify-start">
                 <div className="w-8 h-8 rounded-full bg-lasu-blue/10 text-lasu-blue flex items-center justify-center mr-2 mt-1 shrink-0">
                   <Robot size={16} weight="fill" />
@@ -468,6 +574,7 @@ function AiTutorContent() {
                 </div>
               </div>
             )}
+
             <div ref={messagesEndRef} />
           </div>
 
@@ -480,12 +587,17 @@ function AiTutorContent() {
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder={`Ask AMS about ${activeChat.context.name}...`}
-                className="w-full bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-full py-3.5 pl-5 pr-14 text-sm outline-none focus:ring-2 focus:ring-lasu-blue/20 focus:border-lasu-blue transition-all dark:text-white"
+                placeholder={
+                  isGeneralContext
+                    ? "Select a course context above to start chatting…"
+                    : `Ask AMS about ${activeChat.context.name}…`
+                }
+                disabled={isGeneralContext || isTyping}
+                className="w-full bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-full py-3.5 pl-5 pr-14 text-sm outline-none focus:ring-2 focus:ring-lasu-blue/20 focus:border-lasu-blue transition-all dark:text-white disabled:opacity-50 disabled:cursor-not-allowed"
               />
               <button
                 onClick={handleSend}
-                disabled={!inputText.trim() || isTyping}
+                disabled={!inputText.trim() || isTyping || isGeneralContext}
                 className="absolute right-2 w-10 h-10 flex items-center justify-center bg-lasu-gradient hover:opacity-90 disabled:opacity-40 text-white rounded-full transition-all disabled:cursor-not-allowed shadow-md shadow-lasu-blue/20"
               >
                 <PaperPlaneRight size={18} weight="fill" />

@@ -1,19 +1,22 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { Sparkle, X, PaperPlaneRight, Robot, Minus, CaretDown, Plus, ChatCircleDots, ClockCounterClockwise } from "@phosphor-icons/react/dist/ssr";
 import { api } from "@/lib/api";
+import { streamTutorChat } from "@/lib/tutor-sse";
 
 type Message = {
   id: string;
   role: "user" | "ai";
   text: string;
+  streaming?: boolean;
 };
 
 type ChatSession = {
   id: string;
+  backendSessionId?: string;
   title: string;
   context: { type: "general" | "course" | "material"; id?: string; name: string };
   messages: Message[];
@@ -133,44 +136,88 @@ export function AiTutorOverlay() {
     }
   }, [messages, isOpen, isMinimized, isTyping, isHistoryOpen]);
 
-  const updateChatMessages = (chatId: string, updater: (msgs: Message[]) => Message[]) => {
+  const updateChatMessages = useCallback((chatId: string, updater: (msgs: Message[]) => Message[]) => {
     setChats(prev => prev.map(chat => {
-      if (chat.id === chatId) {
-        const newMessages = updater(chat.messages);
-        let newTitle = chat.title;
-        if (newTitle === "New Chat" && newMessages.length > 1) {
-           const firstUserMsg = newMessages.find(m => m.role === "user")?.text || "New Chat";
-           newTitle = firstUserMsg.length > 25 ? firstUserMsg.substring(0, 25) + "..." : firstUserMsg;
-        }
-        return { ...chat, messages: newMessages, title: newTitle, updatedAt: Date.now() };
+      if (chat.id !== chatId) return chat;
+      const newMessages = updater(chat.messages);
+      let newTitle = chat.title;
+      if (newTitle === "New Chat" && newMessages.length > 1) {
+        const firstUserMsg = newMessages.find(m => m.role === "user")?.text ?? "New Chat";
+        newTitle = firstUserMsg.length > 25 ? firstUserMsg.slice(0, 25) + "…" : firstUserMsg;
       }
-      return chat;
+      return { ...chat, messages: newMessages, title: newTitle, updatedAt: Date.now() };
     }));
-  };
+  }, []);
 
-  const handleSend = () => {
+  const patchMessageText = useCallback((chatId: string, msgId: string, text: string, streaming: boolean) => {
+    setChats(prev => prev.map(chat => {
+      if (chat.id !== chatId) return chat;
+      return { ...chat, messages: chat.messages.map(m => m.id === msgId ? { ...m, text, streaming } : m) };
+    }));
+  }, []);
+
+  const handleSend = async () => {
     if (!inputText.trim() || isTyping) return;
-    
-    const userMessage: Message = {
-      id: Date.now().toString(),
-      role: "user",
-      text: inputText.trim()
-    };
-    
-    updateChatMessages(activeChatId, prev => [...prev, userMessage]);
+
+    // Require a course context
+    if (activeChat.context.type === "general" || !activeChat.context.id) {
+      const hint: Message = {
+        id: Date.now().toString(),
+        role: "ai",
+        text: "Please select a course context from the dropdown above before chatting. The AI Tutor is scoped to specific course materials."
+      };
+      updateChatMessages(activeChatId, prev => [...prev, hint]);
+      return;
+    }
+
+    const userMsg: Message = { id: `user-${Date.now()}`, role: "user", text: inputText.trim() };
+    const aiMsgId = `ai-${Date.now() + 1}`;
+    const currentChatId = activeChatId;
+
+    // Optimistically add user message + blank streaming bubble
+    updateChatMessages(currentChatId, prev => [
+      ...prev,
+      userMsg,
+      { id: aiMsgId, role: "ai", text: "", streaming: true },
+    ]);
     setInputText("");
     setIsTyping(true);
 
-    // Mock AI response
-    setTimeout(() => {
-      const aiResponse: Message = {
-        id: (Date.now() + 1).toString(),
-        role: "ai",
-        text: `Since your context is currently set to "${activeChat.context.name}", I'm tailoring my response specifically to your syllabus. I'm running in demo mode right now, but I will soon be connected to the true course database!`
-      };
-      updateChatMessages(activeChatId, prev => [...prev, aiResponse]);
+    try {
+      // Step 1: Ensure we have a backend session
+      let sessionId = activeChat.backendSessionId;
+      if (!sessionId) {
+        const { data: sessionData } = await api.post("/tutor/sessions", {
+          offering_id: activeChat.context.id,
+          title: `Chat: ${activeChat.context.name}`,
+        });
+        sessionId = sessionData.id as string;
+        setChats(prev => prev.map(c =>
+          c.id === currentChatId ? { ...c, backendSessionId: sessionId } : c
+        ));
+      }
+
+      // Step 2: Stream via SSE, updating the bubble in-place
+      const fullText = await streamTutorChat(
+        sessionId,
+        userMsg.text,
+        (partial) => patchMessageText(currentChatId, aiMsgId, partial, true)
+      );
+
+      patchMessageText(
+        currentChatId,
+        aiMsgId,
+        fullText || "I've processed your message. Is there anything else you'd like to know?",
+        false
+      );
+    } catch (err: any) {
+      const status = err?.status ?? err?.response?.status;
+      let errorMsg = "I'm having trouble connecting to the server right now — please try again in a moment.";
+      if (status === 403) errorMsg = "You don't appear to be enrolled in this course. Please contact your administrator.";
+      patchMessageText(currentChatId, aiMsgId, errorMsg, false);
+    } finally {
       setIsTyping(false);
-    }, 1500);
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -355,28 +402,30 @@ export function AiTutorOverlay() {
                        </div>
                     )}
                     
-                    {messages.map((msg, index) => {
-                      if (messages.length === 1 && msg.role === "ai") return null; // Skip welcome message if it's the only one
-                      
+                    {messages.map((msg) => {
+                      if (messages.length === 1 && msg.role === "ai") return null;
                       return (
-                        <div 
-                          key={msg.id} 
+                        <div
+                          key={msg.id}
                           className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
                         >
-                          <div 
-                            className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm shadow-sm ${
-                              msg.role === "user" 
-                                ? "bg-lasu-blue text-white rounded-tr-sm" 
+                          <div
+                            className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm shadow-sm whitespace-pre-wrap ${
+                              msg.role === "user"
+                                ? "bg-lasu-blue text-white rounded-tr-sm"
                                 : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-tl-sm border border-slate-200/50 dark:border-slate-700/50"
                             }`}
                           >
                             {msg.text}
+                            {msg.streaming && (
+                              <span className="inline-block w-0.5 h-3.5 bg-lasu-blue ml-0.5 align-middle animate-pulse" />
+                            )}
                           </div>
                         </div>
                       );
                     })}
                     
-                    {isTyping && (
+                    {isTyping && !messages.some(m => m.streaming) && (
                       <div className="flex justify-start">
                         <div className="bg-white dark:bg-slate-800 rounded-2xl rounded-tl-sm px-4 py-3 flex items-center gap-1.5 shadow-sm border border-slate-200/50 dark:border-slate-700/50">
                           <span className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce [animation-delay:-0.3s]"></span>
