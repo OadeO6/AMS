@@ -117,11 +117,11 @@
             sel.innerHTML = '<option value="">— Loading... —</option>';
             try {
                 // Anyone can fetch departments, no token required
-                const res = await api.get('/admin/departments?limit=100');
+                const res = await api.get('/auth/departments?limit=100');
                 const depts = res.departments || [];
                 let opts = '<option value="">— None —</option>';
                 for (const d of depts) {
-                    opts += `<option value="${d.id}">${d.name} (${d.faculty ? d.faculty.code : 'No Fac'})</option>`;
+                    opts += `<option value="${d.id}">${d.name} (${d.code})</option>`;
                 }
                 sel.innerHTML = opts;
             } catch (e) {
@@ -153,9 +153,10 @@
                 if (!payload.matric_num || !payload.admission_session) return alert('Matric Num and Admission Session are required for students.');
             }
 
-            if (!payload.first_name || !payload.last_name || !payload.email || !payload.password) {
-                return alert('Please fill in all required fields.');
-            }
+            if (!payload.first_name) return alert('Please fill in First Name.');
+            if (!payload.last_name) return alert('Please fill in Last Name.');
+            if (!payload.email) return alert('Please fill in Email.');
+            if (!payload.password) return alert('Please fill in Password.');
 
             btn.disabled = true;
             btn.textContent = 'Registering...';
@@ -188,8 +189,8 @@
 
                 // Add to saved roles
                 auth.saveRole(roleObj);
-                // Set as active
-                auth.setActiveRole(payload.email);
+                // Set as active and trigger layout updates
+                auth.switchTo(payload.email);
                 
                 out.className = 'output success';
                 out.textContent = `✓ Successfully registered and logged in as ${payload.email}!\n\n` + JSON.stringify(res, null, 2);

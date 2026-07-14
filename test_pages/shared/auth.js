@@ -13,6 +13,26 @@ const auth = {
     STORAGE_KEY: 'ams_saved_roles',
     ACTIVE_KEY:  'ams_active_role',
 
+    parseJwt(token) {
+        try {
+            const base64Url = token.split('.')[1];
+            const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+            const jsonPayload = decodeURIComponent(window.atob(base64).split('').map(function(c) {
+                return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+            }).join(''));
+            return JSON.parse(jsonPayload);
+        } catch (e) {
+            console.error('Failed to parse JWT:', e);
+            return null;
+        }
+    },
+
+    saveRole(roleObj) {
+        const roles = this.getSavedRoles().filter(r => r.email !== roleObj.email);
+        roles.push(roleObj);
+        this.saveSavedRoles(roles);
+    },
+
     getSavedRoles() {
         let roles = JSON.parse(localStorage.getItem(this.STORAGE_KEY) || '[]');
         // Auto-cleanup corrupted roles from previous bug

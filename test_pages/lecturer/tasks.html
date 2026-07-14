@@ -247,7 +247,10 @@
                     <div class="section">
                         <div style="display:flex; justify-content:space-between; align-items:center;" class="mb">
                             <button class="btn btn-sm btn-ghost" onclick="showDashboard()">← Back to Dashboard</button>
-                            <span id="sub-task-badge" class="badge"></span>
+                            <div>
+                                <span id="sub-task-ai-badge" class="badge" style="margin-right: 8px;"></span>
+                                <span id="sub-task-badge" class="badge"></span>
+                            </div>
                         </div>
                         <h2>Submissions for: <span id="sub-task-title" style="color:var(--text)"></span></h2>
                     </div>
@@ -404,7 +407,7 @@
                                     ? `<button class="btn btn-sm" onclick="openEditor('${t.id}')">Edit Task</button>
                                        <button class="btn btn-sm btn-danger" onclick="deleteTask('${t.id}')">Delete</button>`
                                     : `<button class="btn btn-sm" onclick="openEditor('${t.id}')">View Task Details</button>
-                                       <button class="btn btn-sm btn-secondary" onclick="openSubmissions('${t.id}', '${t.title}', '${t.status}')">View Submissions</button>`
+                                       <button class="btn btn-sm btn-secondary" onclick="openSubmissions('${t.id}', '${t.title}', '${t.status}', ${t.ai_grading})">View Submissions</button>`
                                 }
                             </div>
                         </div>
@@ -743,10 +746,22 @@
         }
 
         // --- VIEW C: SUBMISSIONS ---
-        async function openSubmissions(taskId, title, status) {
+        async function openSubmissions(taskId, title, status, aiGrading) {
             currentTask = { id: taskId, title: title };
             document.getElementById('sub-task-title').textContent = title;
             document.getElementById('sub-task-badge').textContent = status;
+            
+            const aiBadge = document.getElementById('sub-task-ai-badge');
+            if (aiBadge) {
+                if (aiGrading) {
+                    aiBadge.textContent = "AI Grading: ON";
+                    aiBadge.className = "badge admin";
+                } else {
+                    aiBadge.textContent = "AI Grading: OFF";
+                    aiBadge.className = "badge";
+                }
+            }
+
             document.getElementById('grading-panel').classList.add('hidden');
             showView('view-submissions');
             loadSubmissions();
