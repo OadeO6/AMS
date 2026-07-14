@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 import { SpatialCard } from "@/components/ui/spatial-card";
 import { 
   CaretLeft, ListChecks, Robot, FilePdf, Users, CheckCircle, 
-  Clock, Plus, UploadSimple, X, CircleNotch, Question
+  Clock, Plus, UploadSimple, X, CircleNotch, Question, CaretDown, CaretUp
 } from "@phosphor-icons/react/dist/ssr";
 
 export default function LecturerTaskDetailPage({ params }: { params: Promise<{ courseId: string, taskId: string }> }) {
@@ -23,6 +23,16 @@ export default function LecturerTaskDetailPage({ params }: { params: Promise<{ c
   const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
   const [questionData, setQuestionData] = useState({ text: "", type: "free_text", score: 10, options: "" });
   const [addingQuestion, setAddingQuestion] = useState(false);
+  
+  // Collapsible state for sub-questions
+  const [expandedQuestions, setExpandedQuestions] = useState<Record<string, boolean>>({});
+
+  const toggleQuestionExpand = (qId: string) => {
+    setExpandedQuestions(prev => ({
+      ...prev,
+      [qId]: !prev[qId]
+    }));
+  };
 
   // Edit Task State
   const [isEditTaskModalOpen, setIsEditTaskModalOpen] = useState(false);
@@ -160,8 +170,16 @@ export default function LecturerTaskDetailPage({ params }: { params: Promise<{ c
       // Mocking file upload to cloud, just sending a mock URL to backend
       const mockUrl = `https://storage.example.com/guides/${e.target.files[0].name}`;
       
-      await api.post(`/lecturer/courses/${courseId}/tasks/${taskId}/marking-guide`, {
+      // Step 1: Generate the marking guide structure via AI parsing
+      const genRes = await api.post(`/lecturer/courses/${courseId}/tasks/${taskId}/marking-guide/generate`, {
         file_url: mockUrl
+      });
+      const generatedQuestions = genRes.data.questions || [];
+      
+      // Step 2: Save the generated marking guide structure
+      await api.post(`/lecturer/courses/${courseId}/tasks/${taskId}/marking-guide`, {
+        questions: generatedQuestions,
+        replace: true
       });
       
       setIsGuideModalOpen(false);
@@ -251,13 +269,17 @@ export default function LecturerTaskDetailPage({ params }: { params: Promise<{ c
                   </div>
                   <div>
                     <h4 className="text-sm font-bold text-lasu-navy dark:text-white">AI Grading</h4>
+                    {!task.marking_guide_id && (
+                      <span className="text-[10px] text-purple-500 font-medium">Requires marking guide</span>
+                    )}
                   </div>
                 </div>
-                <label className="relative inline-flex items-center cursor-pointer">
+                <label className={`relative inline-flex items-center ${!task.marking_guide_id ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}>
                   <input 
                     type="checkbox" 
                     className="sr-only peer"
-                    checked={task.ai_grading}
+                    checked={!!task?.ai_grading}
+                    disabled={!task?.marking_guide_id}
                     onChange={(e) => handleToggleAIGrading(e.target.checked)}
                   />
                   <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-lasu-blue/20 dark:peer-focus:ring-lasu-blue/10 rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-slate-600 peer-checked:bg-lasu-blue"></div>
@@ -266,11 +288,11 @@ export default function LecturerTaskDetailPage({ params }: { params: Promise<{ c
 
               <div className="pt-4 border-t border-slate-100 dark:border-slate-800/50">
                 <span className="block text-slate-500 text-sm mb-2">Marking Guide</span>
-                {task.marking_guide_url ? (
+                {task.marking_guide_id ? (
                   <div className="flex items-center justify-between p-3 border border-slate-200 dark:border-slate-700 rounded-lg">
                     <div className="flex items-center gap-2">
                       <FilePdf size={20} className="text-red-500" />
-                      <span className="text-sm font-medium truncate max-w-[150px]">{task.marking_guide_url.split('/').pop()}</span>
+                      <span className="text-sm font-medium text-slate-700 dark:text-slate-200">Marking Guide Configured</span>
                     </div>
                     <button onClick={() => setIsGuideModalOpen(true)} className="text-xs text-lasu-blue hover:underline font-medium">Replace</button>
                   </div>
@@ -323,9 +345,9 @@ export default function LecturerTaskDetailPage({ params }: { params: Promise<{ c
                         <span className="w-6 h-6 rounded-full bg-lasu-blue/10 text-lasu-blue flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
                           {idx + 1}
                         </span>
-                        <div>
-                          <p className="font-medium text-lasu-navy dark:text-white mb-2 pr-12">{q.text}</p>
-                          <span className="text-xs uppercase font-bold text-slate-400 tracking-wider">Type: {q.type.replace('_', ' ')}</span>
+                        <div className="w-full pr-16">
+                          <p className="font-medium text-lasu-navy dark:text-white mb-2">{q.text}</p>
+                          <span className="text-xs uppercase font-bold text-slate-400 tracking-wider">Type: {(q.type || "free_text").replace('_', ' ')}</span>
                           
                           {q.type === "mcq" && q.options && (
                             <div className="mt-3 flex flex-col gap-2">
@@ -334,6 +356,36 @@ export default function LecturerTaskDetailPage({ params }: { params: Promise<{ c
                                   {opt}
                                 </div>
                               ))}
+                            </div>
+                          )}
+
+                          {/* Sub questions display */}
+                          {q.sub_questions && q.sub_questions.length > 0 && (
+                            <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-slate-800/80">
+                              <button 
+                                type="button"
+                                onClick={() => toggleQuestionExpand(q.id)}
+                                className="flex items-center gap-1.5 text-xs font-semibold text-lasu-blue hover:text-lasu-blue/80 transition-colors"
+                              >
+                                {expandedQuestions[q.id] ? <CaretUp size={14} weight="bold" /> : <CaretDown size={14} weight="bold" />}
+                                {expandedQuestions[q.id] ? "Hide Sub-Questions" : `Show Sub-Questions (${q.sub_questions.length})`}
+                              </button>
+                              
+                              {expandedQuestions[q.id] && (
+                                <div className="mt-3 flex flex-col gap-3 pl-4 border-l-2 border-slate-200 dark:border-slate-700">
+                                  {q.sub_questions.map((sq: any) => (
+                                    <div key={sq.id} className="flex justify-between items-start gap-4 text-sm text-slate-600 dark:text-slate-300">
+                                      <div>
+                                        <span className="font-bold text-xs text-slate-400 mr-2">{q.number || (idx + 1)}.{sq.number}</span>
+                                        {sq.text}
+                                      </div>
+                                      <span className="text-xs font-bold text-slate-500 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200/50 dark:border-slate-700 shrink-0">
+                                        {sq.score} pts
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -362,7 +414,8 @@ export default function LecturerTaskDetailPage({ params }: { params: Promise<{ c
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50">
-                    <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Student Name</th>
+                    <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Student</th>
+                    <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Matric No.</th>
                     <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Submitted At</th>
                     <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Score</th>
                     <th className="px-6 py-4 text-sm font-semibold text-slate-600 dark:text-slate-300">Status</th>
@@ -382,6 +435,11 @@ export default function LecturerTaskDetailPage({ params }: { params: Promise<{ c
                           </span>
                         </div>
                       </td>
+                      <td className="px-6 py-4">
+                        <span className="font-mono text-sm text-slate-700 dark:text-slate-300">
+                          {sub.matric_num || <span className="text-slate-400 italic text-xs">N/A</span>}
+                        </span>
+                      </td>
                       <td className="px-6 py-4 text-sm text-slate-500">
                         {new Date(sub.submitted_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
                       </td>
@@ -398,19 +456,24 @@ export default function LecturerTaskDetailPage({ params }: { params: Promise<{ c
                             <Clock weight="fill" /> Ungraded
                           </span>
                         )}
-                        {sub.grading_status === "ai_draft" && (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400">
-                            <Robot weight="fill" /> AI Draft
+                        {sub.grading_status === "pending_ai_grade" && (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400 animate-pulse">
+                            <CircleNotch weight="bold" className="animate-spin" /> Pending AI Grading
                           </span>
                         )}
-                        {(sub.grading_status === "ai_approved" || sub.grading_status === "manually_graded") && (
+                        {sub.grading_status === "ai_graded" && (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400">
+                            <Robot weight="fill" /> AI Graded
+                          </span>
+                        )}
+                        {(sub.grading_status === "approved" || sub.grading_status === "manually_adjusted") && (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">
                             <CheckCircle weight="fill" /> Graded
                           </span>
                         )}
                       </td>
                       <td className="px-6 py-4 text-right">
-                        <Link href={`/lecturer/courses/${courseId}/tasks/${taskId}/submissions/${sub.id}?studentName=${encodeURIComponent(sub.student_name)}`} className="text-sm font-medium text-lasu-blue hover:underline">
+                        <Link href={`/lecturer/courses/${courseId}/tasks/${taskId}/submissions/${sub.id}?studentName=${encodeURIComponent(sub.student_name)}&matricNum=${encodeURIComponent(sub.matric_num || "")}`} className="text-sm font-medium text-lasu-blue hover:underline">
                           View
                         </Link>
                       </td>
