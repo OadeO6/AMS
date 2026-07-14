@@ -23,6 +23,8 @@ interface AuthState {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  registerStudent: (payload: any) => Promise<void>;
+  registerLecturer: (payload: any) => Promise<void>;
   logout: () => Promise<void>;
   fetchProfile: () => Promise<void>;
   setActiveRole: (role: string) => void;
@@ -37,6 +39,32 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ isLoading: true });
     try {
       const { data } = await api.post("/auth/login", { email, password });
+      Cookies.set("access_token", data.access_token);
+      Cookies.set("refresh_token", data.refresh_token);
+      set({ isAuthenticated: true });
+      await get().fetchProfile();
+    } finally {
+      set({ isLoading: false });
+    }
+  },
+
+  registerStudent: async (payload) => {
+    set({ isLoading: true });
+    try {
+      const { data } = await api.post("/auth/register/student", payload);
+      Cookies.set("access_token", data.access_token);
+      Cookies.set("refresh_token", data.refresh_token);
+      set({ isAuthenticated: true });
+      await get().fetchProfile();
+    } finally {
+      set({ isLoading: false });
+    }
+  },
+
+  registerLecturer: async (payload) => {
+    set({ isLoading: true });
+    try {
+      const { data } = await api.post("/auth/register/lecturer", payload);
       Cookies.set("access_token", data.access_token);
       Cookies.set("refresh_token", data.refresh_token);
       set({ isAuthenticated: true });
@@ -69,8 +97,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ isLoading: true });
     try {
       const { data } = await api.get("/auth/me");
-      // Map the backend 'roles' array to a singular 'role' for frontend convenience
-      data.role = data.roles && data.roles.length > 0 ? data.roles[0] : "student";
+      
+      // Check if user previously selected a specific role
+      const savedRole = typeof window !== "undefined" ? localStorage.getItem("activeRole") : null;
+      
+      if (savedRole && data.roles && data.roles.includes(savedRole)) {
+        data.role = savedRole;
+      } else {
+        // Fallback to first available role
+        data.role = data.roles && data.roles.length > 0 ? data.roles[0] : "student";
+      }
+      
       set({ user: data, isAuthenticated: true, isLoading: false });
     } catch (error) {
       set({ user: null, isAuthenticated: false, isLoading: false });
@@ -79,6 +116,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   setActiveRole: (role: string) => {
+    if (typeof window !== "undefined") {
+      localStorage.setItem("activeRole", role);
+    }
     set((state) => ({
       user: state.user ? { ...state.user, role } : null
     }));

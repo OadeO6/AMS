@@ -124,6 +124,15 @@ export default function LoginPage() {
             <MagneticButton intensity={20} className="w-full flex items-center justify-center gap-2 mt-4" type="submit" disabled={isLoading}>
               {isLoading ? "Signing In..." : "Sign In"} <ArrowRight weight="bold" />
             </MagneticButton>
+
+            <div className="text-center mt-4 pt-2">
+              <span className="text-sm text-slate-500 dark:text-slate-400">
+                Don't have an account?{" "}
+              </span>
+              <a href="/auth/register" className="text-sm text-lasu-blue font-medium hover:underline">
+                Sign up
+              </a>
+            </div>
           </form>
 
         </SpatialCard>
