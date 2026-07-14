@@ -85,22 +85,29 @@ class StudentService:
         department: str | None = None,
         level: int | None = None,
         search: str | None = None,
+        semester_id: uuid.UUID | None = None,
         page: int = 1,
         limit: int = 20,
     ) -> dict:
         """List active-semester offerings for student discovery with filtering and pagination."""
-        active_semester = await self.semester_repo.get_active_semester()
-        if not active_semester:
-            return {
-                "courses": [],
-                "pagination": {"page": page, "limit": limit, "total": 0},
-            }
+        target_semester_id = semester_id
+        if target_semester_id is None:
+            active_semester = await self.semester_repo.get_active_semester()
+            if not active_semester:
+                return {
+                    "courses": [],
+                    "pagination": {"page": page, "limit": limit, "total": 0},
+                }
+            target_semester_id = active_semester.id
+            active_session = await self.academic_session_repo.get_by_id(active_semester.academic_session_id)
+        else:
+            semester = await self.semester_repo.get_by_id(target_semester_id)
+            active_session = await self.academic_session_repo.get_by_id(semester.academic_session_id) if semester else None
 
-        active_session = await self.academic_session_repo.get_by_id(active_semester.academic_session_id)
         current_session_year = self._extract_session_start_year(active_session.name if active_session else None)
         computed_level = self._compute_student_level(student, current_session_year)
 
-        offerings = await self.offering_repo.list_by_semester(active_semester.id)
+        offerings = await self.offering_repo.list_by_semester(target_semester_id)
         normalized_department = department.strip().lower() if department else None
         normalized_search = search.strip().lower() if search else None
 
@@ -249,7 +256,7 @@ class StudentService:
     # -----------------------------------------------------------------------
 
     async def list_materials(
-        self, student: User, offering_id: uuid.UUID, type_: str | None = None
+        self, student: User, offering_id: uuid.UUID, type_: str | None = None, visibility: str | None = None, search: str | None = None
     ) -> Sequence[Material]:
         """List materials that are visible to students."""
         await self._ensure_registered_and_approved(student, offering_id)
@@ -260,6 +267,11 @@ class StudentService:
         )
         if type_:
             query = query.where(Material.type == type_)
+        if visibility and visibility in ["students_only", "both"]:
+            query = query.where(Material.visibility == visibility)
+        if search:
+            query = query.where(Material.title.ilike(f"%{search}%"))
+            
         query = query.order_by(Material.created_at.desc())
 
         result = await self._session.scalars(query)
@@ -270,20 +282,20 @@ class StudentService:
     # -----------------------------------------------------------------------
 
     async def list_tasks(
-        self, student: User, offering_id: uuid.UUID, status: str | None = None
+        self, student: User, offering_id: uuid.UUID, status: str | None = None, search: str | None = None
     ) -> Sequence[Task]:
         """List all tasks for the offering."""
         await self._ensure_registered_and_approved(student, offering_id)
-        # Note: In a complete implementation, 'status' filtering (upcoming, ungraded etc)
-        # requires complex joins with Submission. For now we fetch all tasks.
-        tasks = await self.task_repo.list_by_offering(offering_id)
-        return [t for t in tasks if t.status != "draft" and (status is None or t.status == status)]
+        # Fetch tasks using DB filters. If status is provided, it's filtered at DB level.
+        tasks = await self.task_repo.list_by_offering(offering_id, status=status, search=search)
+        # Always filter out draft tasks for students
+        return [t for t in tasks if t.status != "draft"]
 
     async def list_task_summaries(
-        self, student: User, offering_id: uuid.UUID, status: str | None = None
+        self, student: User, offering_id: uuid.UUID, status: str | None = None, search: str | None = None
     ) -> dict:
         """Return task list response for a student."""
-        tasks = await self.list_tasks(student, offering_id, status)
+        tasks = await self.list_tasks(student, offering_id, status=status, search=search)
         items = []
         for task in tasks:
             questions = await self.question_repo.list_by_task(task.id)
@@ -602,12 +614,12 @@ class StudentService:
     # -----------------------------------------------------------------------
 
     async def list_sessions(
-        self, student: User, offering_id: uuid.UUID, status: str | None = None
+        self, student: User, offering_id: uuid.UUID, status: str | None = None, search: str | None = None
     ) -> list[dict]:
         """List class sessions with attendance status."""
         await self._ensure_registered_and_approved(student, offering_id)
         
-        from sqlalchemy import and_
+        from sqlalchemy import and_, or_
         query = select(ClassSession, Attendance).outerjoin(
             Attendance,
             and_(
@@ -618,6 +630,13 @@ class StudentService:
         
         if status:
             query = query.where(ClassSession.status == status)
+        if search:
+            query = query.where(
+                or_(
+                    ClassSession.title.ilike(f"%{search}%"),
+                    ClassSession.venue.ilike(f"%{search}%"),
+                )
+            )
         query = query.order_by(ClassSession.scheduled_at.asc())
         
         results = (await self._session.execute(query)).all()
@@ -634,10 +653,10 @@ class StudentService:
         return mapped
 
     async def list_session_response(
-        self, student: User, offering_id: uuid.UUID, status: str | None = None
+        self, student: User, offering_id: uuid.UUID, status: str | None = None, search: str | None = None
     ) -> dict:
         """Return session list response for a student."""
-        sessions = await self.list_sessions(student, offering_id, status)
+        sessions = await self.list_sessions(student, offering_id, status=status, search=search)
         lecturer_map: dict[uuid.UUID, dict] = {}
         items = []
         for item in sessions:

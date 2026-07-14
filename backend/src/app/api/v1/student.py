@@ -53,6 +53,7 @@ async def list_available_offerings(
     department: str | None = Query(None),
     level: int | None = Query(None, ge=0),
     search: str | None = Query(None),
+    semester_id: uuid.UUID | None = Query(None, description="Filter by semester ID"),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
 ):
@@ -62,6 +63,7 @@ async def list_available_offerings(
         department=department,
         level=level,
         search=search,
+        semester_id=semester_id,
         page=page,
         limit=limit,
     )
@@ -105,12 +107,14 @@ async def list_materials(
     offering_id: uuid.UUID,
     current_user: AuthorizedStudent,
     session: DBSession,
-    type: str | None = Query(None),
+    type: str | None = Query(None, description="Filter by material type"),
+    visibility: str | None = Query(None, description="Filter by visibility"),
+    search: str | None = Query(None, description="Search by material title"),
 ):
     # TODO: Service layer map
     svc = StudentService(session)
     # Materials are already filtered by visibility in service
-    materials = await svc.list_materials(current_user, offering_id, type_=type)
+    materials = await svc.list_materials(current_user, offering_id, type_=type, visibility=visibility, search=search)
     return {"materials": [MaterialResponse.model_validate(m) for m in materials]}
 
 
@@ -124,9 +128,10 @@ async def list_tasks(
     offering_id: uuid.UUID,
     current_user: AuthorizedStudent,
     session: DBSession,
-    status: str | None = Query(None),
+    status: str | None = Query(None, description="Filter by task status"),
+    search: str | None = Query(None, description="Search by task title"),
 ):
-    return await StudentService(session).list_task_summaries(current_user, offering_id, status)
+    return await StudentService(session).list_task_summaries(current_user, offering_id, status=status, search=search)
 
 
 @router.get("/student/courses/{offering_id}/tasks/{task_id}", response_model=StudentTaskDetailResponse)
@@ -311,9 +316,10 @@ async def list_sessions(
     offering_id: uuid.UUID,
     current_user: AuthorizedStudent,
     session: DBSession,
-    status: str | None = Query(None),
+    status: str | None = Query(None, description="Filter by session status"),
+    search: str | None = Query(None, description="Search by title or venue"),
 ):
-    return await StudentService(session).list_session_response(current_user, offering_id, status)
+    return await StudentService(session).list_session_response(current_user, offering_id, status=status, search=search)
 
 
 @router.get("/student/courses/{offering_id}/sessions/{session_id}")

@@ -86,8 +86,13 @@ _NOT_IMPLEMENTED = JSONResponse(
 
 
 @router.get("/courses", response_model=LecturerCourseListResponse)
-async def list_offerings(current_user: AuthorizedLecturer, session: DBSession):
-    return await LecturerService(session).list_course_response(current_user)
+async def list_offerings(
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+    is_active: bool | None = Query(None, description="Filter by active status"),
+    semester_id: uuid.UUID | None = Query(None, description="Filter by semester ID"),
+):
+    return await LecturerService(session).list_course_response(current_user, is_active=is_active, semester_id=semester_id)
 
 
 @router.get("/courses/{offering_id}", response_model=LecturerCourseDetailResponse)
@@ -101,8 +106,14 @@ async def get_course(offering_id: uuid.UUID, current_user: AuthorizedLecturer, s
 
 
 @router.get("/courses/{offering_id}/students", response_model=CourseStudentListResponse)
-async def list_students(offering_id: uuid.UUID, current_user: AuthorizedLecturer, session: DBSession):
-    return await LecturerService(session).list_student_response(current_user, offering_id)
+async def list_students(
+    offering_id: uuid.UUID,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+    status: str | None = Query(None, description="Filter by registration status"),
+    search: str | None = Query(None, description="Search by name or matric number")
+):
+    return await LecturerService(session).list_student_response(current_user, offering_id, status=status, search=search)
 
 
 @router.patch("/courses/{offering_id}/students/{student_id}/approve", response_model=MessageResponse)
@@ -128,9 +139,12 @@ async def list_materials(
     offering_id: uuid.UUID,
     current_user: AuthorizedLecturer,
     session: DBSession,
+    type: str | None = Query(None, description="Filter by material type"),
+    visibility: str | None = Query(None, description="Filter by visibility"),
+    search: str | None = Query(None, description="Search by material title"),
 ):
     svc = LecturerService(session)
-    materials = await svc.list_materials(current_user, offering_id)
+    materials = await svc.list_materials(current_user, offering_id, type=type, visibility=visibility, search=search)
     from app.schemas.material import MaterialResponse
     return {"materials": [MaterialResponse.model_validate(m) for m in materials]}
 
@@ -234,8 +248,14 @@ async def create_task(
 
 
 @router.get("/courses/{offering_id}/tasks", response_model=TaskListResponse)
-async def list_tasks(offering_id: uuid.UUID, current_user: AuthorizedLecturer, session: DBSession):
-    return await LecturerService(session).list_task_response(current_user, offering_id)
+async def list_tasks(
+    offering_id: uuid.UUID,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+    status: str | None = Query(None, description="Filter by task status"),
+    search: str | None = Query(None, description="Search by task title"),
+):
+    return await LecturerService(session).list_task_response(current_user, offering_id, status=status, search=search)
 
 
 @router.get("/courses/{offering_id}/tasks/{task_id}", response_model=TaskDetailResponse)
@@ -686,9 +706,15 @@ async def delete_session(
 
 
 @router.get("/courses/{offering_id}/sessions", response_model=SessionListResponse)
-async def list_sessions(offering_id: uuid.UUID, current_user: AuthorizedLecturer, session: DBSession):
+async def list_sessions(
+    offering_id: uuid.UUID,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+    status: str | None = Query(None, description="Filter by session status"),
+    search: str | None = Query(None, description="Search by title or venue"),
+):
     svc = LecturerService(session)
-    sessions = await svc.list_sessions(current_user, offering_id)
+    sessions = await svc.list_sessions(current_user, offering_id, status=status, search=search)
     return {"sessions": sessions}
 
 

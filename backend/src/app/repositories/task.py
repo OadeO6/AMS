@@ -15,10 +15,16 @@ class TaskRepository(BaseRepository[Task]):
     def __init__(self, session) -> None:
         super().__init__(model=Task, session=session)
 
-    async def list_by_offering(self, offering_id: uuid.UUID) -> Sequence[Task]:
-        result = await self._session.scalars(
-            select(Task).where(Task.offering_id == offering_id).order_by(Task.created_at)
-        )
+    async def list_by_offering(
+        self, offering_id: uuid.UUID, status: str | None = None, search: str | None = None
+    ) -> Sequence[Task]:
+        query = select(Task).where(Task.offering_id == offering_id)
+        if status:
+            query = query.where(Task.status == status)
+        if search:
+            query = query.where(Task.title.ilike(f"%{search}%"))
+        
+        result = await self._session.scalars(query.order_by(Task.created_at))
         return result.all()
 
 

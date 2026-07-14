@@ -16,12 +16,23 @@ class ClassSessionRepository(BaseRepository[ClassSession]):
     def __init__(self, session) -> None:
         super().__init__(model=ClassSession, session=session)
 
-    async def list_by_offering(self, offering_id: uuid.UUID) -> Sequence[ClassSession]:
-        result = await self._session.scalars(
-            select(ClassSession)
-            .where(ClassSession.offering_id == offering_id)
-            .order_by(ClassSession.scheduled_at)
-        )
+    async def list_by_offering(
+        self, offering_id: uuid.UUID, status: str | None = None, search: str | None = None
+    ) -> Sequence[ClassSession]:
+        from sqlalchemy import or_
+
+        query = select(ClassSession).where(ClassSession.offering_id == offering_id)
+        if status:
+            query = query.where(ClassSession.status == status)
+        if search:
+            query = query.where(
+                or_(
+                    ClassSession.title.ilike(f"%{search}%"),
+                    ClassSession.venue.ilike(f"%{search}%"),
+                )
+            )
+            
+        result = await self._session.scalars(query.order_by(ClassSession.scheduled_at))
         return result.all()
 
 

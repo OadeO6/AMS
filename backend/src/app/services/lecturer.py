@@ -117,33 +117,41 @@ class LecturerService:
     # Courses
     # -----------------------------------------------------------------------
 
-    async def list_courses(self, lecturer: User) -> Sequence[CourseOffering]:
+    async def list_courses(
+        self, lecturer: User, is_active: bool | None = None, semester_id: uuid.UUID | None = None
+    ) -> Sequence[CourseOffering]:
         """List all offerings the lecturer is assigned to (via junction table)."""
         from app.repositories.academic import SemesterRepository
         from app.models.course import OfferingLecturer
 
         sem_repo = SemesterRepository(self._session)
-        active_semester = await sem_repo.get_active_semester()
-        if not active_semester:
-            return []
+        # By default filter by active semester unless semester_id is explicitly provided
+        target_semester_id = semester_id
+        if target_semester_id is None:
+            active_semester = await sem_repo.get_active_semester()
+            if not active_semester:
+                return []
+            target_semester_id = active_semester.id
 
         from sqlalchemy import select
         from app.models.course import CourseOffering as CO
 
-        # Join via OfferingLecturer
-        result = await self._session.scalars(
-            select(CO)
-            .join(OfferingLecturer, OfferingLecturer.offering_id == CO.id)
-            .where(
-                OfferingLecturer.lecturer_id == lecturer.id,
-                CO.semester_id == active_semester.id,
-            )
+        query = select(CO).join(OfferingLecturer, OfferingLecturer.offering_id == CO.id).where(
+            OfferingLecturer.lecturer_id == lecturer.id,
+            CO.semester_id == target_semester_id,
         )
+        if is_active is not None:
+            query = query.where(CO.is_active == is_active)
+            
+        # Join via OfferingLecturer
+        result = await self._session.scalars(query)
         return result.all()
 
-    async def list_course_response(self, lecturer: User) -> dict:
+    async def list_course_response(
+        self, lecturer: User, is_active: bool | None = None, semester_id: uuid.UUID | None = None
+    ) -> dict:
         """Return enriched course list response for lecturer routes."""
-        offerings = await self.list_courses(lecturer)
+        offerings = await self.list_courses(lecturer, is_active=is_active, semester_id=semester_id)
         items = []
         for offering in offerings:
             course = await self.course_repo.get_by_id(offering.course_id)
@@ -211,13 +219,17 @@ class LecturerService:
     # Students
     # -----------------------------------------------------------------------
 
-    async def list_students(self, lecturer: User, offering_id: uuid.UUID):
+    async def list_students(
+        self, lecturer: User, offering_id: uuid.UUID, status: str | None = None, search: str | None = None
+    ):
         await self.get_assigned_offering(lecturer, offering_id)
-        return await self.registration_repo.list_by_offering(offering_id)
+        return await self.registration_repo.list_by_offering(offering_id, status=status, search=search)
 
-    async def list_student_response(self, lecturer: User, offering_id: uuid.UUID) -> dict:
+    async def list_student_response(
+        self, lecturer: User, offering_id: uuid.UUID, status: str | None = None, search: str | None = None
+    ) -> dict:
         """Return lecturer-facing student list response."""
-        registrations = await self.list_students(lecturer, offering_id)
+        registrations = await self.list_students(lecturer, offering_id, status=status, search=search)
         return {
             "students": [
                 {
@@ -243,8 +255,10 @@ class LecturerService:
     # Materials
     # -----------------------------------------------------------------------
 
-    async def list_materials(self, lecturer: User, offering_id: uuid.UUID) -> Sequence[Material]:
-        return await self.material_repo.list_by_offering(offering_id)
+    async def list_materials(
+        self, lecturer: User, offering_id: uuid.UUID, type: str | None = None, visibility: str | None = None, search: str | None = None
+    ) -> Sequence[Material]:
+        return await self.material_repo.list_by_offering(offering_id, type=type, visibility=visibility, search=search)
 
     async def create_material(
         self, lecturer: User, offering_id: uuid.UUID, payload: MaterialCreate, arq: ArqRedis
@@ -472,9 +486,11 @@ class LecturerService:
         sess = await self.get_owned_session(lecturer, session_id)
         await self.session_repo.delete(sess)
 
-    async def list_sessions(self, lecturer: User, offering_id: uuid.UUID) -> Sequence[ClassSession]:
+    async def list_sessions(
+        self, lecturer: User, offering_id: uuid.UUID, status: str | None = None, search: str | None = None
+    ) -> Sequence[ClassSession]:
         await self.get_assigned_offering(lecturer, offering_id)
-        return await self.session_repo.list_by_offering(offering_id)
+        return await self.session_repo.list_by_offering(offering_id, status=status, search=search)
 
     async def get_session(
         self, lecturer: User, offering_id: uuid.UUID, session_id: uuid.UUID
@@ -603,13 +619,17 @@ class LecturerService:
             raise NotFoundError("Task not found")
         return task
 
-    async def list_tasks(self, lecturer: User, offering_id: uuid.UUID) -> Sequence[Task]:
+    async def list_tasks(
+        self, lecturer: User, offering_id: uuid.UUID, status: str | None = None, search: str | None = None
+    ) -> Sequence[Task]:
         await self.get_assigned_offering(lecturer, offering_id)
-        return await self.task_repo.list_by_offering(offering_id)
+        return await self.task_repo.list_by_offering(offering_id, status=status, search=search)
 
-    async def list_task_response(self, lecturer: User, offering_id: uuid.UUID) -> dict:
+    async def list_task_response(
+        self, lecturer: User, offering_id: uuid.UUID, status: str | None = None, search: str | None = None
+    ) -> dict:
         """Return lecturer-facing task list response."""
-        tasks = await self.list_tasks(lecturer, offering_id)
+        tasks = await self.list_tasks(lecturer, offering_id, status=status, search=search)
         items = []
         for task in tasks:
             questions = await self.question_repo.list_by_task(task.id)
@@ -630,6 +650,7 @@ class LecturerService:
                 "total_score": total_score,
                 "allow_late_submission": task.allow_late_submission,
                 "marking_guide_outdated": task.marking_guide_outdated,
+                "ai_grading": task.ai_grading,
             })
         return {"tasks": items}
 
@@ -674,6 +695,7 @@ class LecturerService:
             "total_score": sum(q["score"] for q in q_details),
             "marking_guide_id": task.marking_guide_id,
             "marking_guide_outdated": task.marking_guide_outdated,
+            "ai_grading": task.ai_grading,
             "questions": q_details,
         }
 
@@ -1101,6 +1123,7 @@ class LecturerService:
                     "sub": f"Q{q_num}.{s_num}",
                     "ai_score": ai,
                     "real_score": real,
+                    "feedback": grade.feedback if grade else None,
                     "max": sq.score
                 })
             max_total += q_max
@@ -1122,6 +1145,7 @@ class LecturerService:
             "total_score": sub.total_score,
             "max_score": max_total,
             "graded_at": sub.graded_at,
+            "file_url": sub.file_url,
             "breakdown": breakdown
         }
 

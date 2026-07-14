@@ -79,9 +79,15 @@ class CourseOfferingRepository(BaseRepository[CourseOffering]):
         )
         return await self._session.scalar(query)
 
-    async def list_by_course(self, course_id: uuid.UUID) -> Sequence[CourseOffering]:
+    async def list_by_course(
+        self, course_id: uuid.UUID, is_active: bool | None = None, semester_id: uuid.UUID | None = None
+    ) -> Sequence[CourseOffering]:
         """List all offerings for a specific course."""
         query = select(CourseOffering).where(CourseOffering.course_id == course_id)
+        if is_active is not None:
+            query = query.where(CourseOffering.is_active == is_active)
+        if semester_id is not None:
+            query = query.where(CourseOffering.semester_id == semester_id)
         result = await self._session.scalars(query)
         return result.all()
 
@@ -91,13 +97,19 @@ class CourseOfferingRepository(BaseRepository[CourseOffering]):
         result = await self._session.scalars(query)
         return result.all()
 
-    async def list_by_course_with_detail(self, course_id: uuid.UUID) -> Sequence[CourseOffering]:
+    async def list_by_course_with_detail(
+        self, course_id: uuid.UUID, is_active: bool | None = None, semester_id: uuid.UUID | None = None
+    ) -> Sequence[CourseOffering]:
         """List all offerings for a specific course with their semester and session details."""
         from sqlalchemy.orm import joinedload
         from app.models.academic_session import Semester
         query = select(CourseOffering).where(CourseOffering.course_id == course_id).options(
             joinedload(CourseOffering.semester).joinedload(Semester.academic_session)
         )
+        if is_active is not None:
+            query = query.where(CourseOffering.is_active == is_active)
+        if semester_id is not None:
+            query = query.where(CourseOffering.semester_id == semester_id)
         result = await self._session.scalars(query)
         return result.unique().all()
 
@@ -126,9 +138,24 @@ class CourseRegistrationRepository(BaseRepository[CourseRegistration]):
         result = await self._session.scalars(query)
         return result.all()
 
-    async def list_by_offering(self, offering_id: uuid.UUID) -> Sequence[CourseRegistration]:
+    async def list_by_offering(
+        self, offering_id: uuid.UUID, status: str | None = None, search: str | None = None
+    ) -> Sequence[CourseRegistration]:
         """List registrations for an offering (useful for lecturers)."""
+        from sqlalchemy import or_
+        from app.models.user import User
+
         query = select(CourseRegistration).where(CourseRegistration.offering_id == offering_id)
+        if status:
+            query = query.where(CourseRegistration.status == status)
+        if search:
+            query = query.join(CourseRegistration.student).where(
+                or_(
+                    User.first_name.ilike(f"%{search}%"),
+                    User.last_name.ilike(f"%{search}%"),
+                    User.matric_num.ilike(f"%{search}%"),
+                )
+            )
         result = await self._session.scalars(query)
         return result.all()
 

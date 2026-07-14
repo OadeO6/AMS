@@ -355,6 +355,7 @@ class TaskListItem(BaseModel):
     total_score: float
     allow_late_submission: bool
     marking_guide_outdated: bool
+    ai_grading: bool
 
 
 class TaskListResponse(BaseModel):
@@ -373,6 +374,7 @@ class TaskDetailResponse(BaseModel):
     total_score: float
     marking_guide_id: uuid.UUID | None
     marking_guide_outdated: bool
+    ai_grading: bool
     questions: list[QuestionDetailResponse]
 
 
@@ -432,6 +434,7 @@ class SubQuestionGradeResponse(BaseModel):
     sub: str       # Label e.g. "Q1.1" — computed by service from question ordering
     ai_score: float | None
     real_score: float | None
+    feedback: str | None = None
     max: float
 
 
@@ -458,7 +461,6 @@ class SubmissionResponse(BaseModel):
     marking_guide_id: uuid.UUID | None
     total_score: float | None
     graded_at: datetime | None
-    answers: list[AnswerResponse] = Field(default_factory=list)
 
 
 class SubmissionDetailResponse(BaseModel):
@@ -474,6 +476,7 @@ class SubmissionDetailResponse(BaseModel):
     total_score: float | None
     max_score: float | None
     graded_at: datetime | None
+    file_url: str | None = None
     breakdown: list[QuestionBreakdown]
 
 

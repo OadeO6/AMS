@@ -191,11 +191,11 @@ class CourseService:
         return offering
 
     async def list_course_offerings(
-        self, hod: User, course_id: uuid.UUID
+        self, hod: User, course_id: uuid.UUID, is_active: bool | None = None, semester_id: uuid.UUID | None = None
     ) -> Sequence[CourseOffering]:
         """List all offerings for a specific course."""
         course = await self.get_department_course(hod, course_id)
-        return await self.offering_repo.list_by_course(course.id)
+        return await self.offering_repo.list_by_course(course.id, is_active=is_active, semester_id=semester_id)
 
     async def get_offering(self, offering_id: uuid.UUID) -> CourseOffering:
         offering = await self.offering_repo.get_by_id(offering_id)

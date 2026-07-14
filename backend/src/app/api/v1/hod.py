@@ -232,10 +232,14 @@ async def create_offering(
 
 @router.get("/courses/{course_id}/offerings", response_model=list[CourseOfferingResponse], status_code=status.HTTP_200_OK)
 async def list_offerings(
-    course_id: uuid.UUID, session: DBSession, current_user: CurrentUser
+    course_id: uuid.UUID,
+    session: DBSession,
+    current_user: CurrentUser,
+    is_active: bool | None = Query(None, description="Filter by active status"),
+    semester_id: uuid.UUID | None = Query(None, description="Filter by semester ID"),
 ) -> list[CourseOfferingResponse]:
     svc = CourseService(session)
-    offerings = await svc.list_course_offerings(hod=current_user, course_id=course_id)
+    offerings = await svc.list_course_offerings(hod=current_user, course_id=course_id, is_active=is_active, semester_id=semester_id)
     return [CourseOfferingResponse.model_validate(o) for o in offerings]
 
 
