@@ -16,7 +16,8 @@ import {
   Buildings,
   CalendarBlank,
   ChartBar,
-  UserCircle
+  UserCircle,
+  Sparkle
 } from "@phosphor-icons/react/dist/ssr";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
@@ -56,6 +57,7 @@ export function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
     { name: "Dashboard", href: "/student", icon: House },
     { name: "My Courses", href: "/student/courses", icon: Books },
     { name: "Analytics", href: "/student/analytics", icon: ChartBar },
+    { name: "AI Tutor", href: "/student/ai-tutor", icon: Sparkle, isAI: true },
   ];
 
   const menuItems = user?.role === "admin" ? adminMenuItems : user?.role === "hod" ? hodMenuItems : user?.role === "lecturer" ? lecturerMenuItems : user?.role === "student" ? studentMenuItems : [];
@@ -93,7 +95,7 @@ export function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
               transition={{ delay: 0.1 }}
               className="font-display font-bold text-xl tracking-tight text-lasu-navy dark:text-white"
             >
-              Maven.
+              AMS.
             </motion.span>
           )}
         </div>
@@ -102,24 +104,32 @@ export function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       {/* Main Menu */}
       <nav className="flex-1 overflow-y-auto py-6 px-4 flex flex-col gap-2">
         {menuItems.map((item, index) => {
-          const isActive = pathname === item.href;
+          const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
+          const isAI = (item as any).isAI;
           return (
             <Link
               key={index}
               href={item.href}
               className={cn(
                 "flex items-center gap-4 px-3 py-3 rounded-xl transition-all duration-200 group w-full",
-                isActive 
-                  ? "bg-lasu-blue/10 text-lasu-blue font-semibold" 
-                  : "text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-lasu-navy dark:hover:text-white"
+                isAI
+                  ? isActive
+                    ? "bg-lasu-gradient text-white font-semibold shadow-md shadow-lasu-blue/20"
+                    : "bg-lasu-blue/10 text-lasu-blue hover:bg-lasu-blue/20 font-semibold"
+                  : isActive 
+                    ? "bg-lasu-blue/10 text-lasu-blue font-semibold" 
+                    : "text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-lasu-navy dark:hover:text-white"
               )}
               title={isCollapsed ? item.name : undefined}
             >
-              <item.icon size={22} weight={isActive ? "fill" : "duotone"} className="min-w-[22px]" />
+              <item.icon size={22} weight={isActive || isAI ? "fill" : "duotone"} className="min-w-[22px]" />
               {!isCollapsed && (
                 <span className="whitespace-nowrap overflow-hidden text-sm">
                   {item.name}
                 </span>
+              )}
+              {!isCollapsed && isAI && (
+                <span className="ml-auto text-[10px] font-bold tracking-widest uppercase px-1.5 py-0.5 bg-white/30 dark:bg-white/10 rounded-full">New</span>
               )}
             </Link>
           );

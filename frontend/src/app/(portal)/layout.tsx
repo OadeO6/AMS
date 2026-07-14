@@ -3,7 +3,6 @@ import React, { useEffect, useState } from "react";
 import { AppLayout } from "@/components/layout/app-layout";
 import { useAuthStore } from "@/store/authStore";
 import { useRouter, usePathname } from "next/navigation";
-import { AiTutorOverlay } from "@/components/student/ai-tutor-overlay";
 
 export default function PortalLayout({
   children,
@@ -77,7 +76,6 @@ export default function PortalLayout({
   return (
     <AppLayout>
       {children}
-      {user.role === "student" && <AiTutorOverlay />}
     </AppLayout>
   );
 }
