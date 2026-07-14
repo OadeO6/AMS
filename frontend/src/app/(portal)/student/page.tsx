@@ -26,7 +26,12 @@ export default function StudentDashboardPage() {
           api.get(`/student/courses/${c.id}/announcements`).catch(() => ({ data: { announcements: [] } }))
         );
         const sessionsPromises = courses.map((c: any) => 
-          api.get(`/student/courses/${c.id}/sessions`).catch(() => ({ data: { sessions: [] } }))
+          api.get(`/student/courses/${c.id}/sessions`)
+             .then(res => {
+               const sessionsWithCourse = (res.data.sessions || []).map((s: any) => ({ ...s, courseName: c.code }));
+               return { data: { sessions: sessionsWithCourse } };
+             })
+             .catch(() => ({ data: { sessions: [] } }))
         );
         
         const announcementsResults = await Promise.all(announcementsPromises);
@@ -40,7 +45,7 @@ export default function StudentDashboardPage() {
         // Sort by date (ascending for upcoming sessions)
         allSessions.sort((a, b) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime());
         
-        const upcomingSessions = allSessions.filter((s) => s.status === "upcoming" || new Date(s.scheduled_at) > new Date());
+        const upcomingSessions = allSessions.filter((s: any) => s.status === "upcoming");
         
         setAnnouncements(allAnnouncements.slice(0, 5)); // show latest 5
         setSessions(upcomingSessions.slice(0, 5)); // show next 5
@@ -134,14 +139,21 @@ export default function StudentDashboardPage() {
               {sessions.map((session, idx) => (
                 <div key={idx} className="p-4 flex items-center justify-between rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50">
                   <div>
-                    <h4 className="font-semibold text-lasu-navy dark:text-white">{session.title}</h4>
+                    <h4 className="font-semibold text-lasu-navy dark:text-white">
+                      {session.title} <span className="text-lasu-blue text-sm ml-1">({session.courseName})</span>
+                    </h4>
                     <p className="text-sm text-slate-500 flex items-center gap-1 mt-1">
                       <Clock size={14} /> 
                       {new Date(session.scheduled_at).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                     </p>
+                    {session.notes && (
+                      <p className="text-xs text-slate-400 mt-2 line-clamp-1 border-l-2 border-slate-200 dark:border-slate-700 pl-2">
+                        {session.notes}
+                      </p>
+                    )}
                   </div>
                   {session.venue && (
-                    <div className="px-3 py-1 bg-white dark:bg-slate-800 rounded-full text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                    <div className="px-3 py-1 bg-white dark:bg-slate-800 rounded-full text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hidden sm:block">
                       {session.venue}
                     </div>
                   )}
