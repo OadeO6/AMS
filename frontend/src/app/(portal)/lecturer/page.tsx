@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { SpatialCard } from "@/components/ui/spatial-card";
-import { ChartBar, Clock, Books, Users, ArrowRight, UserCheck, CheckSquareOffset, WarningCircle, ListChecks } from "@phosphor-icons/react/dist/ssr";
+import { ChartBar, Clock, Books, Users, ArrowRight, UserCheck, CheckSquareOffset, WarningCircle, ListChecks, PlusCircle, UploadSimple, CalendarPlus, Megaphone } from "@phosphor-icons/react/dist/ssr";
 
 export default function LecturerDashboardPage() {
   const [data, setData] = useState<any>(null);
@@ -142,6 +142,34 @@ export default function LecturerDashboardPage() {
           </SpatialCard>
         </div>
       )}
+
+      {/* Quick Actions */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <Link href="/lecturer/courses" className="bg-white dark:bg-black/40 backdrop-blur-xl p-4 rounded-2xl border border-slate-200/50 dark:border-slate-800/50 shadow-sm hover:shadow-md hover:border-lasu-blue/30 transition-all flex flex-col items-center justify-center gap-3 group text-center">
+          <div className="w-10 h-10 rounded-full bg-lasu-blue/10 text-lasu-blue flex items-center justify-center group-hover:scale-110 group-hover:bg-lasu-blue group-hover:text-white transition-all">
+            <PlusCircle size={20} weight="duotone" />
+          </div>
+          <span className="font-semibold text-slate-700 dark:text-slate-200 text-sm">Create New Task</span>
+        </Link>
+        <Link href="/lecturer/courses" className="bg-white dark:bg-black/40 backdrop-blur-xl p-4 rounded-2xl border border-slate-200/50 dark:border-slate-800/50 shadow-sm hover:shadow-md hover:border-emerald-500/30 transition-all flex flex-col items-center justify-center gap-3 group text-center">
+          <div className="w-10 h-10 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center justify-center group-hover:scale-110 group-hover:bg-emerald-500 group-hover:text-white transition-all">
+            <UploadSimple size={20} weight="duotone" />
+          </div>
+          <span className="font-semibold text-slate-700 dark:text-slate-200 text-sm">Upload Material</span>
+        </Link>
+        <Link href="/lecturer/courses" className="bg-white dark:bg-black/40 backdrop-blur-xl p-4 rounded-2xl border border-slate-200/50 dark:border-slate-800/50 shadow-sm hover:shadow-md hover:border-purple-500/30 transition-all flex flex-col items-center justify-center gap-3 group text-center">
+          <div className="w-10 h-10 rounded-full bg-purple-500/10 text-purple-500 flex items-center justify-center group-hover:scale-110 group-hover:bg-purple-500 group-hover:text-white transition-all">
+            <CalendarPlus size={20} weight="duotone" />
+          </div>
+          <span className="font-semibold text-slate-700 dark:text-slate-200 text-sm">Schedule Class</span>
+        </Link>
+        <Link href="/lecturer/courses" className="bg-white dark:bg-black/40 backdrop-blur-xl p-4 rounded-2xl border border-slate-200/50 dark:border-slate-800/50 shadow-sm hover:shadow-md hover:border-orange-500/30 transition-all flex flex-col items-center justify-center gap-3 group text-center">
+          <div className="w-10 h-10 rounded-full bg-orange-500/10 text-orange-500 flex items-center justify-center group-hover:scale-110 group-hover:bg-orange-500 group-hover:text-white transition-all">
+            <Megaphone size={20} weight="duotone" />
+          </div>
+          <span className="font-semibold text-slate-700 dark:text-slate-200 text-sm">Make Announcement</span>
+        </Link>
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <SpatialCard className="p-6">

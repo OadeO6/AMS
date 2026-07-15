@@ -7,6 +7,9 @@ const API_URL =
  * Calls POST /tutor/sessions/{sessionId}/chat using fetch + ReadableStream
  * so SSE chunks are parsed progressively.
  *
+ * Includes a 401 → token-refresh → retry cycle (mirrors the axios interceptor
+ * in api.ts) so that an expired access token does not silently fail with 401.
+ *
  * @param sessionId   Backend session UUID
  * @param message     The student's message text
  * @param onChunk     Called with each incremental text chunk as it arrives
@@ -15,27 +18,21 @@ const API_URL =
 export async function streamTutorChat(
   sessionId: string,
   message: string,
-  onChunk: (partial: string) => void
-): Promise<string> {
-  const token = Cookies.get("access_token");
+  onChunk: (partial: string) => void,
+  mode: "student" | "lecturer" = "student"
+): Promise<{ text: string; metadata?: any }> {
+  const endpoint = mode === "student"
+    ? `/tutor/sessions/${sessionId}/chat`
+    : `/tutor/lecturer-test/sessions/${sessionId}/chat`;
 
-  const response = await fetch(
-    `${API_URL}/tutor/sessions/${sessionId}/chat`,
+  const response = await fetchWithAuthRetry(
+    `${API_URL}${endpoint}`,
     {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ student_message: message }),
     }
   );
-
-  if (!response.ok) {
-    const err = new Error(`HTTP ${response.status}`) as any;
-    err.status = response.status;
-    throw err;
-  }
 
   if (!response.body) {
     throw new Error("Response body is null — no SSE stream.");
@@ -45,6 +42,7 @@ export async function streamTutorChat(
   const decoder = new TextDecoder();
   let fullText = "";
   let buffer = "";
+  let metadata: any = undefined;
 
   while (true) {
     const { done, value } = await reader.read();
@@ -65,7 +63,22 @@ export async function streamTutorChat(
       // Check for special event lines (event: metadata | event: error)
       const eventLine = lines.find((l) => l.startsWith("event:"));
       if (eventLine) {
-        // Skip metadata / error events — they don't contain chat text
+        if (eventLine === "event: metadata") {
+          const dataLine = lines.find(l => l.startsWith("data:"));
+          if (dataLine) {
+            try {
+              metadata = JSON.parse(dataLine.replace(/^data:\s?/, ""));
+            } catch (e) {
+              console.error("Failed to parse metadata", e);
+            }
+          }
+        } else if (eventLine === "event: error") {
+          const dataLine = lines.find(l => l.startsWith("data:"));
+          if (dataLine) {
+            console.error("Tutor SSE Error:", dataLine.replace(/^data:\s?/, ""));
+          }
+        }
+        // Skip events, they don't contain chat text
         continue;
       }
 
@@ -78,7 +91,10 @@ export async function streamTutorChat(
 
       const chunk = dataLines.join("\n");
       fullText += chunk;
-      onChunk(fullText); // pass the running total so callers can replace text in-place
+      
+      // Strip json fork_suggestion block before passing to UI
+      const cleanText = fullText.replace(/```json fork_suggestion[\s\S]*?(```|$)/, "").trim();
+      onChunk(cleanText); // pass the running total so callers can replace text in-place
     }
   }
 
@@ -93,10 +109,93 @@ export async function streamTutorChat(
       if (dataLines.length > 0) {
         const chunk = dataLines.join("\n");
         fullText += chunk;
-        onChunk(fullText);
+        const cleanText = fullText.replace(/```json fork_suggestion[\s\S]*?(```|$)/, "").trim();
+        onChunk(cleanText);
       }
     }
   }
 
-  return fullText;
+  const finalCleanText = fullText.replace(/```json fork_suggestion[\s\S]*?(```|$)/, "").trim();
+  return { text: finalCleanText, metadata };
+}
+
+// ---------------------------------------------------------------------------
+// Internal helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Wraps `fetch` with a single 401 → token-refresh → retry cycle, mirroring
+ * the axios interceptor in `api.ts` so that the raw SSE fetch never silently
+ * fails with 401 when the access token has just expired.
+ */
+async function fetchWithAuthRetry(
+  url: string,
+  init: RequestInit,
+  _isRetry = false
+): Promise<Response> {
+  const token = Cookies.get("access_token");
+
+  const headers: Record<string, string> = {
+    ...(init.headers as Record<string, string>),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+
+  const response = await fetch(url, { ...init, headers });
+
+  if (response.status === 401 && !_isRetry) {
+    // Attempt a token refresh exactly once
+    const refreshToken = Cookies.get("refresh_token");
+    if (!refreshToken) {
+      // No refresh token available — clear session and redirect
+      redirectToLogin();
+      const err = new Error("HTTP 401") as any;
+      err.status = 401;
+      throw err;
+    }
+
+    try {
+      const refreshRes = await fetch(`${API_URL}/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+
+      if (!refreshRes.ok) {
+        redirectToLogin();
+        const err = new Error("HTTP 401") as any;
+        err.status = 401;
+        throw err;
+      }
+
+      const refreshData = await refreshRes.json();
+      Cookies.set("access_token", refreshData.access_token);
+      if (refreshData.refresh_token) {
+        Cookies.set("refresh_token", refreshData.refresh_token);
+      }
+
+      // Retry the original SSE request with the fresh token
+      return fetchWithAuthRetry(url, init, true);
+    } catch {
+      redirectToLogin();
+      const err = new Error("HTTP 401") as any;
+      err.status = 401;
+      throw err;
+    }
+  }
+
+  if (!response.ok) {
+    const err = new Error(`HTTP ${response.status}`) as any;
+    err.status = response.status;
+    throw err;
+  }
+
+  return response;
+}
+
+function redirectToLogin(): void {
+  Cookies.remove("access_token");
+  Cookies.remove("refresh_token");
+  if (typeof window !== "undefined") {
+    window.location.href = "/";
+  }
 }

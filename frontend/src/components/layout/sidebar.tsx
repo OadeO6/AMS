@@ -106,7 +106,8 @@ export function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       {/* Main Menu */}
       <nav className="flex-1 overflow-y-auto py-6 px-4 flex flex-col gap-2">
         {menuItems.map((item, index) => {
-          const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
+          const isRootPath = item.href.split('/').length === 2; // matches "/student", "/lecturer", etc.
+          const isActive = pathname === item.href || (!isRootPath && pathname.startsWith(item.href + "/"));
           const isAI = (item as any).isAI;
           return (
             <Link
@@ -117,7 +118,7 @@ export function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
                 isAI
                   ? isActive
                     ? "bg-lasu-gradient text-white font-semibold shadow-md shadow-lasu-blue/20"
-                    : "bg-lasu-blue/10 text-lasu-blue hover:bg-lasu-blue/20 font-semibold"
+                    : "text-lasu-blue font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
                   : isActive 
                     ? "bg-lasu-blue/10 text-lasu-blue font-semibold" 
                     : "text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-lasu-navy dark:hover:text-white"
@@ -129,9 +130,6 @@ export function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
                 <span className="whitespace-nowrap overflow-hidden text-sm">
                   {item.name}
                 </span>
-              )}
-              {!isCollapsed && isAI && (
-                <span className="ml-auto text-[10px] font-bold tracking-widest uppercase px-1.5 py-0.5 bg-white/30 dark:bg-white/10 rounded-full">New</span>
               )}
             </Link>
           );

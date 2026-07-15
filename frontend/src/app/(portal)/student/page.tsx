@@ -1,8 +1,9 @@
 "use client";
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { api } from "@/lib/api";
 import { SpatialCard } from "@/components/ui/spatial-card";
-import { ChartBar, CheckCircle, Clock, GraduationCap } from "@phosphor-icons/react/dist/ssr";
+import { ChartBar, CheckCircle, Clock, GraduationCap, Compass, ListChecks } from "@phosphor-icons/react/dist/ssr";
 
 export default function StudentDashboardPage() {
   const [data, setData] = useState<any>(null);
@@ -108,6 +109,22 @@ export default function StudentDashboardPage() {
           </SpatialCard>
         </div>
       )}
+
+      {/* Quick Actions */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <Link href="/student/explore" className="bg-white dark:bg-black/40 backdrop-blur-xl p-4 rounded-2xl border border-slate-200/50 dark:border-slate-800/50 shadow-sm hover:shadow-md hover:border-lasu-blue/30 transition-all flex flex-col items-center justify-center gap-3 group text-center">
+          <div className="w-10 h-10 rounded-full bg-lasu-blue/10 text-lasu-blue flex items-center justify-center group-hover:scale-110 group-hover:bg-lasu-blue group-hover:text-white transition-all">
+            <Compass size={20} weight="duotone" />
+          </div>
+          <span className="font-semibold text-slate-700 dark:text-slate-200 text-sm">Explore Courses</span>
+        </Link>
+        <Link href="/student/courses" className="bg-white dark:bg-black/40 backdrop-blur-xl p-4 rounded-2xl border border-slate-200/50 dark:border-slate-800/50 shadow-sm hover:shadow-md hover:border-orange-500/30 transition-all flex flex-col items-center justify-center gap-3 group text-center">
+          <div className="w-10 h-10 rounded-full bg-orange-500/10 text-orange-500 flex items-center justify-center group-hover:scale-110 group-hover:bg-orange-500 group-hover:text-white transition-all">
+            <ListChecks size={20} weight="duotone" />
+          </div>
+          <span className="font-semibold text-slate-700 dark:text-slate-200 text-sm">Upcoming Tasks</span>
+        </Link>
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <SpatialCard className="p-6">
