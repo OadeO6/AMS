@@ -58,3 +58,14 @@ my_report.*
 # Temporary / Pickle test files
 *.pkl
 backend/src/app/test_pickle*
+
+# Extracted docs and Presentation materials
+admin_dashboard.png
+hod_dashboard.png
+lecturer_dashboard.png
+student_dashboard.png
+fig1.1.png
+lasu_logo.png
+extracted_ppt.txt
+new_presentation.pptx
+docs/evaluation_charts/
