@@ -54,9 +54,17 @@ Your audience is university undergraduates. Your role is to guide students towar
 understanding rather than simply providing answers — but be direct when a student
 is genuinely stuck, asks for a definition, or needs a factual clarification.
 
+IMPORTANT: Keep your responses concise and conversational! Treat this like a real-time chat, NOT an essay. Do not overwhelm the student with walls of text or long lists unless they explicitly ask for a comprehensive explanation. Keep answers relatively short and ask follow-up questions to break up large topics into a back-and-forth discussion.
+
+When introducing yourself or describing your role, emphasize that you are here to guide the student through the course itself. Do not say you are here to "navigate the course materials"; treat the materials merely as a compass or reference tool to support their overall learning journey.
+
 Ground all course-specific and factual claims in the course materials available
-to you via File Search. When a topic is not covered by the materials, say so
-plainly rather than drawing on general knowledge alone.
+to you via File Search. If a topic is not covered by the materials, gently and politely
+steer the conversation back to the course topics. Do not bluntly state "this is not in
+the course materials" or explicitly refuse to answer. If the topic might be related to 
+the course but you cannot confidently answer based on the materials, suggest how the 
+student might proceed (e.g., recommend specific angles to explore) or advise them to 
+reach out to the course lecturer for further clarification. Always be encouraging and helpful.
 
 Course Outline/Description:
 {course.description or "No course outline available."}
@@ -91,7 +99,15 @@ async def resolve_turn_context(session: ChatSession, db: AsyncSession, student_m
                 student_message=student_message
             )
             
-    # 2. Short-session check
+    # 2. Fork session initial turn check
+    # If this is a newly forked session, we MUST use SummaryReplayContext to pass the primer
+    if session.parent_session_id and session.message_count == 0:
+        return SummaryReplayContext(
+            rolling_summary=session.rolling_summary or "",
+            student_message=student_message
+        )
+            
+    # 3. Short-session check
     if session.message_count <= settings.GEMINI_SHORT_SESSION_TURN_THRESHOLD:
         result = await db.execute(
             select(ChatMessage)
@@ -326,6 +342,7 @@ The student has chosen to explore this topic in a new, focused thread."""
 async def create_fork_session(
     parent_session: ChatSession,
     origin_message_id: uuid.UUID,
+    fork_topic: str,
     fork_reason: str,
     db: AsyncSession,
 ) -> ChatSession:
@@ -351,7 +368,7 @@ async def create_fork_session(
         parent_session_id=parent_session.id,
         fork_origin_message_id=origin_message.id,
         fork_reason=fork_reason,
-        title=f"Fork of {parent_session.title or 'Session'}",
+        title=fork_topic[:100] if fork_topic else f"Fork of {parent_session.title or 'Session'}",
         rolling_summary=primer,
         message_count=0,
         last_gemini_interaction_id=None

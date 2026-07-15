@@ -225,6 +225,61 @@ async def unindex_material(
     return MaterialIndexResponse(message="Un-indexing job queued", material=mat)
 
 
+@router.get("/courses/{offering_id}/ai-status")
+async def get_ai_status(
+    offering_id: uuid.UUID,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+):
+    """Return AI tutor indexing status for a course — which materials are indexed, pending, or failed."""
+    from sqlalchemy import select
+    from app.models.tutor import CourseFileSearchStore, MaterialIndexStatus
+    from app.models.material import Material
+
+    # Verify lecturer owns this offering
+    await LecturerService(session).get_course_detail_response(current_user, offering_id)
+
+    # Get the file search store (if provisioned)
+    store = await session.scalar(
+        select(CourseFileSearchStore).where(CourseFileSearchStore.offering_id == offering_id)
+    )
+
+    # Get all materials for this offering
+    materials_result = await session.execute(
+        select(Material).where(Material.offering_id == offering_id).order_by(Material.created_at.desc())
+    )
+    materials = materials_result.scalars().all()
+
+    # Get all index statuses for this offering
+    statuses_result = await session.execute(
+        select(MaterialIndexStatus).where(MaterialIndexStatus.offering_id == offering_id)
+    )
+    statuses = {s.material_id: s for s in statuses_result.scalars().all()}
+
+    material_rows = []
+    for mat in materials:
+        idx = statuses.get(mat.id)
+        eligible = mat.visibility in ("ai_only", "both")
+        material_rows.append({
+            "material_id": str(mat.id),
+            "title": mat.title,
+            "type": mat.type,
+            "visibility": mat.visibility,
+            "eligible_for_indexing": eligible,
+            "indexed": mat.indexed or False,
+            "status": idx.status if idx else ("not_indexed" if eligible else "not_eligible"),
+            "last_indexed_at": idx.last_indexed_at.isoformat() if idx and idx.last_indexed_at else None,
+            "error": idx.error if idx else None,
+            "gemini_document_name": idx.gemini_document_name if idx else None,
+        })
+
+    return {
+        "store_provisioned": store is not None,
+        "gemini_store_name": store.gemini_store_name if store else None,
+        "materials": material_rows,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Tasks
 # ---------------------------------------------------------------------------

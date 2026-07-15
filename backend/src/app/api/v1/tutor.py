@@ -30,6 +30,10 @@ class SessionCreate(BaseModel):
     offering_id: uuid.UUID
     title: str | None = None
 
+class SessionUpdate(BaseModel):
+    title: str
+
+
 class SessionResponse(BaseModel):
     id: uuid.UUID
     offering_id: uuid.UUID
@@ -41,6 +45,16 @@ class SessionResponse(BaseModel):
     updated_at: datetime
     
     model_config = ConfigDict(from_attributes=True)
+    
+class MessageResponse(BaseModel):
+    id: uuid.UUID
+    role: str
+    content: str
+    metadata_json: dict | None
+    created_at: datetime
+    
+    model_config = ConfigDict(from_attributes=True)
+
     
 class ChatTurnRequest(BaseModel):
     student_message: str
@@ -146,6 +160,32 @@ async def get_session(
         "updated_at": session.updated_at
     }
 
+@router.get("/sessions/{session_id}/messages", response_model=list[MessageResponse])
+async def get_session_messages(
+    session_id: uuid.UUID,
+    student: AuthorizedStudent,
+    db: DBSession
+):
+    """F1: Get messages for a session."""
+    session = await db.scalar(
+        select(ChatSession)
+        .where(ChatSession.id == session_id)
+        .where(ChatSession.student_id == student.id)
+    )
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found.")
+        
+    # F3 Authorization check
+    await verify_course_authorization(student.id, session.offering_id, db)
+    
+    result = await db.execute(
+        select(ChatMessage)
+        .where(ChatMessage.session_id == session.id)
+        .order_by(ChatMessage.created_at.asc())
+    )
+    return result.scalars().all()
+
+
 @router.delete("/sessions/{session_id}", status_code=204)
 async def delete_session(
     session_id: uuid.UUID,
@@ -166,6 +206,41 @@ async def delete_session(
     
     await db.delete(session)
     await db.commit()
+
+@router.patch("/sessions/{session_id}", response_model=SessionResponse)
+async def update_session(
+    session_id: uuid.UUID,
+    body: SessionUpdate,
+    student: AuthorizedStudent,
+    db: DBSession
+):
+    """F1: Update a session (e.g., title)."""
+    session = await db.scalar(
+        select(ChatSession)
+        .where(ChatSession.id == session_id)
+        .where(ChatSession.student_id == student.id)
+    )
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found.")
+        
+    # F3 Authorization check
+    await verify_course_authorization(student.id, session.offering_id, db)
+    
+    session.title = body.title
+    await db.commit()
+    await db.refresh(session)
+    
+    return {
+        "id": session.id,
+        "offering_id": session.offering_id,
+        "title": session.title,
+        "parent_session_id": session.parent_session_id,
+        "is_fork": session.parent_session_id is not None,
+        "message_count": session.message_count,
+        "created_at": session.created_at,
+        "updated_at": session.updated_at
+    }
+
 
 @router.post("/sessions/{session_id}/chat")
 async def chat_turn(
@@ -317,11 +392,201 @@ async def fork_session(
     # C5's build_fork_primer expects a reason string; the C4 payload is a
     # dict shaped {"topic": ..., "reason": ...}.
     fork_reason = fork_suggestion.get("reason") or ""
+    fork_topic = fork_suggestion.get("topic") or ""
 
     # 4. Create the child session via C5 (flushes, does not commit).
     new_session = await create_fork_session(
         parent_session=parent_session,
         origin_message_id=body.message_id,
+        fork_topic=fork_topic,
+        fork_reason=fork_reason,
+        db=db,
+    )
+
+    await db.commit()
+    await db.refresh(new_session)
+
+    return {
+        "id": new_session.id,
+        "offering_id": new_session.offering_id,
+        "title": new_session.title,
+        "parent_session_id": new_session.parent_session_id,
+        "is_fork": new_session.parent_session_id is not None,
+        "message_count": new_session.message_count,
+        "created_at": new_session.created_at,
+        "updated_at": new_session.updated_at,
+    }
+
+
+# -----------------------------------------------------------------------------
+# Lecturer Testing Endpoints
+# -----------------------------------------------------------------------------
+
+from app.dependencies import AuthorizedLecturer
+
+@router.post("/lecturer-test/sessions", response_model=SessionResponse, status_code=201)
+async def create_lecturer_test_session(
+    body: SessionCreate,
+    lecturer: AuthorizedLecturer,
+    db: DBSession
+):
+    """Create a test session for a lecturer."""
+    # Verify lecturer owns this offering
+    from app.services.lecturer import LecturerService
+    await LecturerService(db).get_course_detail_response(lecturer, body.offering_id)
+    
+    session = ChatSession(
+        student_id=lecturer.id, # We reuse the student_id column for the user ID
+        offering_id=body.offering_id,
+        title=body.title or "Lecturer Test Session",
+    )
+    db.add(session)
+    await db.commit()
+    await db.refresh(session)
+    
+    return {
+        "id": session.id,
+        "offering_id": session.offering_id,
+        "title": session.title,
+        "parent_session_id": session.parent_session_id,
+        "is_fork": session.parent_session_id is not None,
+        "message_count": session.message_count,
+        "created_at": session.created_at,
+        "updated_at": session.updated_at
+    }
+
+
+@router.post("/lecturer-test/sessions/{session_id}/chat")
+async def lecturer_test_chat_turn(
+    session_id: uuid.UUID,
+    body: ChatTurnRequest,
+    lecturer: AuthorizedLecturer,
+    request: Request,
+    db: DBSession
+):
+    """Chat turn endpoint for lecturers testing the AI tutor."""
+    # 1. Fetch Session
+    session = await db.scalar(
+        select(ChatSession)
+        .where(ChatSession.id == session_id)
+        .where(ChatSession.student_id == lecturer.id)
+    )
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found.")
+        
+    # Verify lecturer owns this offering
+    from app.services.lecturer import LecturerService
+    await LecturerService(db).get_course_detail_response(lecturer, session.offering_id)
+    
+    # 3. Fetch Course and File Search Store to build system prompt
+    from app.models.course import CourseOffering
+    offering = await db.scalar(
+        select(CourseOffering).where(CourseOffering.id == session.offering_id)
+    )
+    if not offering:
+        raise HTTPException(status_code=404, detail="Offering not found.")
+        
+    course = await db.scalar(
+        select(Course).where(Course.id == offering.course_id)
+    )
+    if not course:
+        raise HTTPException(status_code=404, detail="Course not found.")
+        
+    store = await db.scalar(
+        select(CourseFileSearchStore).where(CourseFileSearchStore.offering_id == session.offering_id)
+    )
+    
+    system_instruction = build_system_prompt(course, store)
+    # Give lecturers a slight variation so they know they are in test mode
+    system_instruction += "\n\nNote: You are talking to the course lecturer who is testing you. Be helpful!"
+    
+    file_search_store_name = store.gemini_store_name if store else None
+    
+    wrapper = GeminiClientWrapper(
+        api_key=settings.GEMINI_API_KEY,
+        model_id=settings.GEMINI_MODEL,
+        rate_limiter=request.app.state.tutor_rate_limiter,
+    )
+    
+    req_idx = request.headers.get("X-Test-Request-ID")
+    
+    gen = execute_chat_turn(
+        session=session,
+        db=db,
+        wrapper=wrapper,
+        student_message=body.student_message,
+        system_instruction=system_instruction,
+        file_search_store_name=file_search_store_name,
+        req_idx=req_idx
+    )
+    
+    async def sse_generator() -> AsyncGenerator[str, None]:
+        try:
+            async for chunk in gen:
+                if await request.is_disconnected():
+                    break
+                lines = chunk.replace("\n", "\ndata: ")
+                yield f"data: {lines}\n\n"
+
+            last_msg = await db.scalar(
+                select(ChatMessage)
+                .where(ChatMessage.session_id == session.id)
+                .where(ChatMessage.role == "tutor")
+                .order_by(ChatMessage.created_at.desc())
+                .limit(1)
+            )
+            if last_msg and last_msg.metadata_json:
+                import json
+                meta = {"message_id": str(last_msg.id), **last_msg.metadata_json}
+                yield f"event: metadata\ndata: {json.dumps(meta)}\n\n"
+
+        except Exception as e:
+            yield f"event: error\ndata: {str(e)}\n\n"
+
+    return StreamingResponse(sse_generator(), media_type="text/event-stream")
+
+
+@router.post("/lecturer-test/sessions/{session_id}/fork", response_model=SessionResponse, status_code=201)
+async def lecturer_test_fork_session(
+    session_id: uuid.UUID,
+    body: ForkRequest,
+    lecturer: AuthorizedLecturer,
+    db: DBSession
+):
+    """Fork a test session for a lecturer."""
+    parent_session = await db.scalar(
+        select(ChatSession)
+        .where(ChatSession.id == session_id)
+        .where(ChatSession.student_id == lecturer.id)
+    )
+    if not parent_session:
+        raise HTTPException(status_code=404, detail="Session not found.")
+
+    from app.services.lecturer import LecturerService
+    await LecturerService(db).get_course_detail_response(lecturer, parent_session.offering_id)
+
+    origin_message = await db.scalar(
+        select(ChatMessage)
+        .where(ChatMessage.id == body.message_id)
+        .where(ChatMessage.session_id == parent_session.id)
+    )
+    if not origin_message:
+        raise HTTPException(status_code=404, detail="Message not found.")
+
+    fork_suggestion = (origin_message.metadata_json or {}).get("fork_suggestion")
+    if not fork_suggestion:
+        raise HTTPException(
+            status_code=400,
+            detail="Referenced message has no fork suggestion payload.",
+        )
+
+    fork_reason = fork_suggestion.get("reason") or ""
+    fork_topic = fork_suggestion.get("topic") or ""
+    
+    new_session = await create_fork_session(
+        parent_session=parent_session,
+        origin_message_id=body.message_id,
+        fork_topic=fork_topic,
         fork_reason=fork_reason,
         db=db,
     )
