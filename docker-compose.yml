@@ -5,6 +5,9 @@ services:
   # Database Migrations (runs before API starts)
   # ---------------------------------------------------------------------------
   migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
     image: ams-api
     entrypoint: ["/bin/bash", "-c"]
     command: "./scripts/wait_for_postgres.sh && alembic upgrade head"
@@ -23,6 +26,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+    image: ams-api
     ports:
       - "${API_PORT:-8000}:8000"
     # Load all settings from the .env file as the single source of truth.
@@ -58,6 +62,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+    image: ams-api
     entrypoint: ["/opt/venv/bin/arq", "app.workers.tasks.WorkerSettings"]
     command: []
     env_file:
