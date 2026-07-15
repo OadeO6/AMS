@@ -80,6 +80,7 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------
     PORT: int = 8000
     WEB_CONCURRENCY: int = 4
+    SERVER_IP: str | None = None
 
     # ------------------------------------------------------------------
     # Object Storage (S3-compatible)
@@ -214,6 +215,17 @@ class Settings(BaseSettings):
                 "DEBUG must be False when ENVIRONMENT=production. "
                 "Set DEBUG=false in your environment."
             )
+            
+        if self.SERVER_IP:
+            self.ALLOWED_ORIGINS = [
+                origin.replace("localhost", self.SERVER_IP).replace("127.0.0.1", self.SERVER_IP)
+                for origin in self.ALLOWED_ORIGINS
+            ]
+            self.ALLOWED_HOSTS = [
+                host.replace("localhost", self.SERVER_IP).replace("127.0.0.1", self.SERVER_IP)
+                for host in self.ALLOWED_HOSTS
+            ]
+            
         return self
 
     # ------------------------------------------------------------------
@@ -256,7 +268,10 @@ class Settings(BaseSettings):
         (fine for cases where the same URL works both server-side and client-side,
         e.g. AWS S3, Cloudflare R2, or running the app directly on the host).
         """
-        return self.STORAGE_PUBLIC_URL or self.storage_endpoint_url
+        url = self.STORAGE_PUBLIC_URL or self.storage_endpoint_url
+        if url and self.SERVER_IP:
+            url = url.replace("localhost", self.SERVER_IP).replace("127.0.0.1", self.SERVER_IP)
+        return url
 
     @property
     def storage_configured(self) -> bool:

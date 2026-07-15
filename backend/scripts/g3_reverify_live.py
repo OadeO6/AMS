@@ -16,7 +16,8 @@ from datetime import datetime, timezone
 import httpx
 import redis.asyncio as aioredis
 
-API_BASE = "http://localhost:8000/api/v1"
+SERVER_IP = os.getenv("SERVER_IP", "localhost")
+API_BASE = f"http://{SERVER_IP}:8000/api/v1"
 # All accounts use password "TestPass123!" in this data seed
 PASSWORD = "TestPass123!"
 
@@ -32,7 +33,7 @@ SHARED_OFFERING_ID = "3d1a9894-6075-4715-965a-01ba1dba8c31"
 L1_ONLY_OFFERING_ID = "287adbee-f965-416b-8527-fb7d815af0af"
 
 TEST_FILE = "/home/oadeo6/.gemini/antigravity/brain/37ee037d-8792-4930-9212-713792b47bad/scratch/d4_test/test_material.pdf"
-REDIS_URL = "redis://localhost:6379/0"
+REDIS_URL = f"redis://{SERVER_IP}:6379/0"
 
 PASS = 0
 FAIL = 0

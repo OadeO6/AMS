@@ -5,13 +5,14 @@ import asyncio, json, os, sys, time, pickle, uuid
 import httpx
 import redis.asyncio as aioredis
 
-API = "http://localhost:8000/api/v1"
+SERVER_IP = os.getenv("SERVER_IP", "localhost")
+API = f"http://{SERVER_IP}:8000/api/v1"
 PW = "TestPass123!"
 L1_EMAIL = "lecturer@ams.edu"
 STU_EMAIL = "student@ams.edu"
 SHARED_OFF = "3d1a9894-6075-4715-965a-01ba1dba8c31"
 TEST_FILE = "/home/oadeo6/.gemini/antigravity/brain/37ee037d-8792-4930-9212-713792b47bad/scratch/d4_test/test_material.pdf"
-REDIS_URL = "redis://localhost:6379/0"
+REDIS_URL = f"redis://{SERVER_IP}:6379/0"
 
 async def login(email):
     async with httpx.AsyncClient() as c:

@@ -6,7 +6,7 @@
 # storage (fresh environment, CI, etc.).
 #
 # Usage:
-#   MINIO_ENDPOINT=http://localhost:9000 \
+#   MINIO_ENDPOINT=http://${SERVER_IP:-localhost}:9000 \
 #   MINIO_USER=ams_minio_user            \
 #   MINIO_PASS=ams_minio_pass            \
 #   MINIO_BUCKET=ams-storage-bucket      \
@@ -22,7 +22,7 @@
 
 set -euo pipefail
 
-MINIO_ENDPOINT="${MINIO_ENDPOINT:-http://localhost:9000}"
+MINIO_ENDPOINT="${MINIO_ENDPOINT:-http://${SERVER_IP:-localhost}:9000}"
 MINIO_USER="${MINIO_USER:-ams_minio_user}"
 MINIO_PASS="${MINIO_PASS:-ams_minio_pass}"
 MINIO_BUCKET="${MINIO_BUCKET:-ams-storage-bucket}"

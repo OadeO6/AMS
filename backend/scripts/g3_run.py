@@ -8,7 +8,8 @@ import asyncio, json, os, sys, time, re, urllib.request, urllib.error, pickle
 import httpx
 import redis.asyncio as aioredis
 
-API = "http://localhost:8000/api/v1"
+SERVER_IP = os.getenv("SERVER_IP", "localhost")
+API = f"http://{SERVER_IP}:8000/api/v1"
 PW = "TestPass123!"
 L1_EMAIL = "lecturer@ams.edu"
 L2_EMAIL = "hod@ams.edu"
@@ -16,7 +17,7 @@ STU_EMAIL = "student@ams.edu"
 SHARED_OFF = "3d1a9894-6075-4715-965a-01ba1dba8c31"
 L1_ONLY_OFF = "287adbee-f965-416b-8527-fb7d815af0af"
 TEST_FILE = "/home/oadeo6/.gemini/antigravity/brain/37ee037d-8792-4930-9212-713792b47bad/scratch/d4_test/test_material.pdf"
-REDIS_URL = "redis://localhost:6379/0"
+REDIS_URL = f"redis://{SERVER_IP}:6379/0"
 PASS = 0; FAIL = 0; SKIP = 0
 
 def ok(l, d=""):
