@@ -945,3 +945,79 @@ async def get_course_analytics(offering_id: uuid.UUID, _: AuthorizedLecturer, se
     svc = AnalyticsService(session)
     return await svc.get_lecturer_course_metrics(offering_id)
 
+
+
+# ---------------------------------------------------------------------------
+# Paper-to-digital imports (attendance registers & CA mark sheets)
+# ---------------------------------------------------------------------------
+
+from app.services.paper_import import (  # noqa: E402
+    ImportPreviewResponse,
+    MarkImportRequest,
+    MarkImportResponse,
+    PaperImportService,
+)
+
+
+def _paper_import_service(request: Request, session) -> PaperImportService:
+    wrapper = None
+    if settings.GEMINI_API_KEY:
+        wrapper = GeminiClientWrapper(
+            api_key=settings.GEMINI_API_KEY,
+            model_id=settings.GEMINI_MODEL,
+            rate_limiter=getattr(request.app.state, "tutor_rate_limiter", None),
+        )
+    return PaperImportService(session, wrapper)
+
+
+@router.post(
+    "/courses/{offering_id}/sessions/{session_id}/attendance/import/preview",
+    response_model=ImportPreviewResponse,
+    summary="Parse a paper sign-in register (CSV/Excel or scan/photo) and match it to the roster",
+)
+async def preview_attendance_import(
+    offering_id: uuid.UUID,
+    session_id: uuid.UUID,
+    request: Request,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+    file: UploadFile = File(...),
+):
+    data = await file.read()
+    svc = _paper_import_service(request, session)
+    return await svc.preview_attendance(current_user, offering_id, session_id, data, file.filename or "")
+
+
+@router.post(
+    "/courses/{offering_id}/tasks/{task_id}/marks/import/preview",
+    response_model=ImportPreviewResponse,
+    summary="Parse a paper CA mark sheet (CSV/Excel or scan/photo) and match it to the roster",
+)
+async def preview_marks_import(
+    offering_id: uuid.UUID,
+    task_id: uuid.UUID,
+    request: Request,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+    file: UploadFile = File(...),
+):
+    data = await file.read()
+    svc = _paper_import_service(request, session)
+    return await svc.preview_marks(current_user, offering_id, task_id, data, file.filename or "")
+
+
+@router.post(
+    "/courses/{offering_id}/tasks/{task_id}/marks/import",
+    response_model=MarkImportResponse,
+    summary="Commit confirmed paper marks as lecturer-finalised task scores",
+)
+async def commit_marks_import(
+    offering_id: uuid.UUID,
+    task_id: uuid.UUID,
+    payload: MarkImportRequest,
+    current_user: AuthorizedLecturer,
+    session: DBSession,
+):
+    svc = PaperImportService(session, None)
+    count = await svc.commit_marks(current_user, offering_id, task_id, payload)
+    return MarkImportResponse(message="Marks imported", imported=count)

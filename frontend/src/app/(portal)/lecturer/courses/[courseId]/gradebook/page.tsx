@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import { SpatialCard } from "@/components/ui/spatial-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Table as TableIcon, PencilSimple, X, CircleNotch } from "@phosphor-icons/react/dist/ssr";
+import { PaperImportDialog } from "@/components/paper-import-dialog";
 
 export default function CourseGradebookPage({ params }: { params: Promise<{ courseId: string }> }) {
   const { courseId } = use(params);
@@ -13,6 +14,9 @@ export default function CourseGradebookPage({ params }: { params: Promise<{ cour
   const [editingStudent, setEditingStudent] = useState<any>(null);
   const [overrideData, setOverrideData] = useState({ manual_grade: "", notes: "" });
   const [saving, setSaving] = useState(false);
+  const [tasks, setTasks] = useState<any[]>([]);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importTaskId, setImportTaskId] = useState<string>("");
 
   const fetchGradebook = async () => {
     try {
@@ -26,6 +30,7 @@ export default function CourseGradebookPage({ params }: { params: Promise<{ cour
       
       const allStudents = studentsRes.data.students || [];
       const allTasks = tasksRes.data.tasks || [];
+      setTasks(allTasks);
       const overrides = gradebookRes.data.students || [];
       
       const submissionsByTask = await Promise.all(
@@ -186,13 +191,55 @@ export default function CourseGradebookPage({ params }: { params: Promise<{ cour
           <TableIcon weight="duotone" className="text-lasu-blue" />
           Master Gradebook
         </h2>
+        <div className="flex gap-2">
+        <button
+          onClick={() => setImportOpen(true)}
+          className="px-5 py-2 text-sm font-semibold rounded-xl border border-lasu-blue text-lasu-blue hover:bg-lasu-blue/5 transition-colors"
+        >
+          Import Paper Mark Sheet
+        </button>
         <button 
           onClick={handleExportCSV}
           className="px-5 py-2 text-sm font-semibold rounded-xl bg-lasu-blue/10 text-lasu-blue hover:bg-lasu-blue/20 transition-colors"
         >
           Export to CSV
         </button>
+        </div>
       </div>
+
+      <PaperImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        title="Import paper CA mark sheet"
+        description="Upload marks recorded offline as a CSV/Excel file (matric number + score columns), or a scan/photo of the paper mark sheet. Imported scores are saved as lecturer-finalised scores for the selected task."
+        previewUrl={importTaskId ? `/lecturer/courses/${courseId}/tasks/${importTaskId}/marks/import/preview` : null}
+        confirmLabel="Save marks"
+        onConfirm={async (_preview, rows) => {
+          await api.post(`/lecturer/courses/${courseId}/tasks/${importTaskId}/marks/import`, {
+            records: rows.map(r => ({ student_id: r.student_id, score: r.score })),
+          });
+          await fetchGradebook();
+        }}
+      >
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-medium">Assessment / task these marks belong to</span>
+          <select
+            value={importTaskId}
+            onChange={e => setImportTaskId(e.target.value)}
+            className="px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-950"
+          >
+            <option value="">Select a task…</option>
+            {tasks.map(t => (
+              <option key={t.id} value={t.id}>
+                {t.title}{t.total_score ? ` (max ${t.total_score})` : ""}
+              </option>
+            ))}
+          </select>
+          {tasks.length === 0 && (
+            <span className="text-xs text-slate-500">Create a task for this CA first (e.g. &quot;CA Test 1&quot;), then import its marks.</span>
+          )}
+        </label>
+      </PaperImportDialog>
 
       <SpatialCard className="p-1 overflow-x-auto">
         {loading ? (

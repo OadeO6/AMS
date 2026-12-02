@@ -71,7 +71,7 @@ async def download_material(material_id: uuid.UUID, session: DBSession, current_
     return JSONResponse(status_code=status.HTTP_200_OK, content={"url": url})
 
 
-SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".doc", ".pptx", ".ppt", ".xlsx", ".xls", ".txt", ".md", ".csv"}
+SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".doc", ".pptx", ".ppt", ".xlsx", ".xls", ".txt", ".md", ".csv", ".jpg", ".jpeg", ".png", ".webp"}
 
 @router.post(
     "/upload",

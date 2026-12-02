@@ -6,8 +6,9 @@ import { api } from "@/lib/api";
 import { SpatialCard } from "@/components/ui/spatial-card";
 import { 
   CaretLeft, CalendarCheck, Clock, MapPin, CheckCircle, 
-  XCircle, MagnifyingGlass, FloppyDisk, CircleNotch, Info
+  XCircle, MagnifyingGlass, FloppyDisk, CircleNotch, Info, FileArrowUp
 } from "@phosphor-icons/react/dist/ssr";
+import { PaperImportDialog } from "@/components/paper-import-dialog";
 
 export default function SessionAttendancePage({ params }: { params: Promise<{ courseId: string, sessionId: string }> }) {
   const { courseId, sessionId } = use(params);
@@ -20,6 +21,9 @@ export default function SessionAttendancePage({ params }: { params: Promise<{ co
   
   // State to hold attendance marks: { studentId: "present" | "absent" }
   const [attendanceMarks, setAttendanceMarks] = useState<Record<string, string>>({});
+  const [importOpen, setImportOpen] = useState(false);
+  const [markMissingAbsent, setMarkMissingAbsent] = useState(true);
+  const [importNotice, setImportNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -92,6 +96,17 @@ export default function SessionAttendancePage({ params }: { params: Promise<{ co
     setAttendanceMarks(newMarks);
   };
 
+  const handleApplyImport = async (preview: any, rows: any[]) => {
+    const newMarks = { ...attendanceMarks };
+    if (markMissingAbsent) {
+      preview.missing_students.forEach((m: any) => { newMarks[m.student_id] = "absent"; });
+    }
+    rows.forEach(r => { if (r.student_id && r.status) newMarks[r.student_id] = r.status; });
+    setAttendanceMarks(newMarks);
+    const present = rows.filter(r => r.status === "present").length;
+    setImportNotice(`Imported ${rows.length} rows from the paper register (${present} present). Review the roster below, then click Save Attendance.`);
+  };
+
   const handleSaveAttendance = async () => {
     setSaving(true);
     try {
@@ -103,6 +118,7 @@ export default function SessionAttendancePage({ params }: { params: Promise<{ co
 
       await api.post(`/lecturer/courses/${courseId}/sessions/${sessionId}/attendance`, { records });
       
+      setImportNotice(null);
       alert("Attendance saved successfully!");
       // Optionally refresh to get updated marked_at timestamps, but local state is fine.
     } catch (e) {
@@ -187,6 +203,13 @@ export default function SessionAttendancePage({ params }: { params: Promise<{ co
             </div>
           </div>
           <button
+            onClick={() => setImportOpen(true)}
+            className="border border-lasu-blue text-lasu-blue hover:bg-lasu-blue/5 px-4 py-3 rounded-xl font-medium transition-colors flex items-center gap-2"
+          >
+            <FileArrowUp size={20} />
+            Import Paper Register
+          </button>
+          <button
             onClick={handleSaveAttendance}
             disabled={saving}
             className="bg-lasu-blue hover:bg-lasu-blue/90 text-white px-5 py-3 rounded-xl font-medium transition-colors flex items-center gap-2 shadow-md hover:shadow-lg disabled:opacity-50"
@@ -196,6 +219,28 @@ export default function SessionAttendancePage({ params }: { params: Promise<{ co
           </button>
         </div>
       </div>
+
+      {importNotice && (
+        <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 text-amber-800 dark:bg-amber-900/20 dark:text-amber-300 text-sm">
+          <Info size={18} className="mt-0.5 shrink-0" />
+          {importNotice}
+        </div>
+      )}
+
+      <PaperImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        title="Import paper attendance register"
+        description="Upload the sign-in sheet as a CSV/Excel file (matric number column, optional status column), or a scan/photo of the signed paper register. Rows are matched to enrolled students by matric number."
+        previewUrl={`/lecturer/courses/${courseId}/sessions/${sessionId}/attendance/import/preview`}
+        confirmLabel="Apply to roster"
+        onConfirm={handleApplyImport}
+      >
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={markMissingAbsent} onChange={e => setMarkMissingAbsent(e.target.checked)} />
+          Mark enrolled students who are not on the sheet as absent
+        </label>
+      </PaperImportDialog>
 
       <SpatialCard className="p-0 overflow-hidden mt-2 border-t-4 border-t-lasu-blue">
         {/* Roster Toolbar */}
