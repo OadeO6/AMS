@@ -32,19 +32,25 @@ Thumbs.db
 htmlcov/
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
 
-# Alembic (sometimes people ignore compiled cache, but not needed here)
-
-# Local dev Docker override (machine-specific, not for version control)
+# Local dev Docker override & node_modules
 docker-compose.override.yml
 frontend/node_modules/
 frontend/dist/
 
-# Manus Agent Logs & Temporaries
+# Agent Logs & Temporaries
 .manus*/
 **/.manus*/
 
-# Project Reports and LaTeX artifacts
+# Temporary / Pickle / Test output files
+*.pkl
+backend/src/app/test_pickle*
+test_out.txt
+test_pages/
+repomix*.xml
+
+# LaTeX Build Artifacts
 *.aux
 *.fdb_latexmk
 *.fls
@@ -52,20 +58,56 @@ frontend/dist/
 *.synctex.gz
 *.toc
 *.out
+*.dvi
+*.xref
+*.4tc
+*.tmp
+*.out.ps
+*.bbl
+*.blg
+*.bcf
+*.run.xml
+
+# Academic Reports, Papers & LaTeX Class Files
 project_report.*
 my_report.*
+conference_paper.*
+chapter4_extracted.tex
+IEEEtran.cls
 
-# Temporary / Pickle test files
-*.pkl
-backend/src/app/test_pickle*
+# Presentation & Extracted Docs
+extracted_ppt.txt
+new_presentation.pptx
 
-# Extracted docs and Presentation materials
+# Generated Evaluation Charts & Dashboard Screenshots
 admin_dashboard.png
 hod_dashboard.png
 lecturer_dashboard.png
 student_dashboard.png
+auto_grading_latency.png
+context_scalability.png
+grading_consistency.png
+ingestion_robustness.png
+tutor_latency.png
 fig1.1.png
 lasu_logo.png
-extracted_ppt.txt
-new_presentation.pptx
 docs/evaluation_charts/
+
+# Journal / conference manuscripts, templates & presentations (root only)
+/*.docx
+/*.pptx
+/*.pdf
+/.~lock.*#
+/journal_paper_draft.md
+/journal_page-*.png
+/fig[0-9]*_*.png
+/build_journal_figures.py
+/compile_journal_manuscript.py
+
+# LaTeX layout experiments (root only)
+/test_*.tex
+/test_*.pdf
+/test_*.png
+/test_author_alignment.py
+/variant_*.tex
+/variant_*.pdf
